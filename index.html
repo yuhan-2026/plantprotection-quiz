@@ -1,65 +1,104 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>题库小店</title>
-  <link rel="stylesheet" href="style.css" />
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>植物保护学 · 刷题</title>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- 题库列表 -->
-  <div id="catalogView" class="wrap">
-    <header class="hero">
-      <h1>题库小店</h1>
-      <p>微信私聊获取兑换码，输入即可解锁对应题库刷题</p>
-    </header>
-    <div id="bankList" class="bank-list"></div>
-    <p class="shop-note">获取兑换码：微信私聊（微信号：<b>15843680768</b>）<br>付款后我把兑换码发你，回到本页输入即可解锁。</p>
-  </div>
-
-  <!-- 刷题 -->
-  <div id="quizView" class="wrap hidden">
-    <div class="topbar">
-      <button class="link" id="backBtn">← 返回</button>
-      <span id="progress">第 1 / 1 题</span>
-      <span id="scoreTag">已答对 0</span>
-    </div>
-    <div class="stem" id="stem"></div>
-    <div class="options" id="options"></div>
-    <div class="analysis hidden" id="analysis"></div>
-    <div class="actions">
-      <button class="btn btn-main" id="confirmBtn">确认作答</button>
-      <button class="btn btn-next hidden" id="nextBtn">下一题</button>
-      <div id="fillGrade" class="fill-grade hidden">
-        <button class="btn btn-main" id="fillRight">我答对了</button>
-        <button class="btn btn-ghost" id="fillWrong">我答错了</button>
+<!-- 首页 -->
+<section id="screenHome" class="screen">
+  <header class="hero">
+    <div class="hero-top">
+      <h1 id="homeTitle">植物保护学</h1>
+      <div class="hero-btns">
+        <button id="btnSettings" class="ibtn" title="设置">⚙</button>
       </div>
     </div>
+    <div id="homeStats" class="stats"></div>
+    <select id="bankSelect" class="bank-select hidden"></select>
+  </header>
+
+  <div class="filters">
+    <label>题型 <select id="filterType">
+      <option value="">全部</option><option value="single">单选</option><option value="multiple">多选</option><option value="judge">判断</option><option value="fill">填空/简答</option>
+    </select></label>
+    <label>来源 <select id="filterSource">
+      <option value="">全部</option><option value="农业昆虫学">农业昆虫学</option><option value="植物病理">植物病理</option>
+    </select></label>
   </div>
 
-  <!-- 成绩 -->
-  <div id="resultView" class="wrap hidden">
-    <div class="circle"><span id="rate">0</span><small>%</small></div>
-    <p class="sub" id="scoreText">答对 0 / 0</p>
-    <p class="comment" id="comment"></p>
-    <button class="btn btn-main" id="againBtn">再刷一遍</button>
-    <button class="btn btn-ghost" id="homeBtn">返回题库列表</button>
+  <div class="search-row">
+    <input id="searchInput" placeholder="搜索题干关键词…">
+    <button id="searchBtn" class="sbtn">搜</button>
+  </div>
+  <div id="searchResults" class="search-results hidden"></div>
+
+  <div class="mode-grid">
+    <button class="mode-btn" data-mode="sequence"><b>📖</b>顺序练习</button>
+    <button class="mode-btn" data-mode="random"><b>🔀</b>随机练习</button>
+    <button class="mode-btn" data-mode="recite"><b>🧠</b>背题模式</button>
+    <button class="mode-btn" data-mode="wrong"><b>❌</b>错题重刷</button>
+    <button class="mode-btn" data-mode="fav"><b>⭐</b>我的收藏</button>
+    <button class="mode-btn" data-mode="exam"><b>📝</b>模拟考试</button>
   </div>
 
-  <!-- 解锁弹窗 -->
-  <div id="unlockModal" class="modal hidden">
-    <div class="modal-box">
-      <h3>输入激活码解锁</h3>
-      <p id="unlockBankName" class="muted"></p>
-      <input id="codeInput" type="text" placeholder="例如 RICE-8F3K-2M9Q" autocomplete="off" />
-      <p id="unlockMsg" class="msg"></p>
-      <div class="modal-actions">
-        <button class="btn btn-ghost" id="cancelUnlock">取消</button>
-        <button class="btn btn-main" id="doUnlock">解锁</button>
-      </div>
-    </div>
+  <div class="home-foot">
+    <button id="btnImport" class="linkbtn">＋ 导入题库(JSON)</button>
+    <input type="file" id="importFile" accept="application/json,.json" hidden>
   </div>
+</section>
 
-  <script src="app.js"></script>
+<!-- 刷题 -->
+<section id="screenQuiz" class="screen hidden">
+  <div class="topbar">
+    <button id="btnBack" class="ibtn">←</button>
+    <span id="qProgress">1/1</span>
+    <span id="qScore">对 0</span>
+    <span id="examTimer" class="exam-timer hidden">00:00</span>
+    <span class="spacer"></span>
+    <button id="btnFav" class="ibtn" title="收藏">☆</button>
+    <button id="btnCard" class="ibtn" title="答题卡">▦</button>
+  </div>
+  <div class="stem" id="stem"></div>
+  <div class="options" id="options"></div>
+  <div class="analysis hidden" id="analysis"></div>
+  <textarea id="noteBox" class="note-box" placeholder="写点笔记…（自动保存）"></textarea>
+  <div class="actions" id="quizActions"></div>
+</section>
+
+<!-- 成绩 -->
+<section id="screenResult" class="screen hidden">
+  <div class="result-wrap">
+    <div class="circle"><span id="resultRate">0</span><small>%</small></div>
+    <p id="resultText" class="rtext"></p>
+    <p id="resultComment" class="rcomment"></p>
+    <button id="btnResultRetry" class="btn main">再测一次</button>
+    <button id="btnResultHome" class="btn ghost">返回首页</button>
+  </div>
+</section>
+
+<!-- 答题卡 -->
+<div id="cardOverlay" class="overlay hidden">
+  <div class="overlay-box">
+    <div class="overlay-head"><h3>答题卡</h3><button id="closeCard" class="ibtn">×</button></div>
+    <div id="cardGrid" class="card-grid"></div>
+    <div class="legend"><span class="lg right">答对</span><span class="lg wrong">答错</span><span class="lg done">已选</span><span class="lg">未答</span></div>
+    <button id="btnSubmitExam" class="btn main hidden">交卷</button>
+  </div>
+</div>
+
+<!-- 设置 -->
+<div id="settingsOverlay" class="overlay hidden">
+  <div class="overlay-box">
+    <div class="overlay-head"><h3>设置</h3><button id="closeSettings" class="ibtn">×</button></div>
+    <div class="setting-row"><span>夜间模式</span><label class="switch"><input type="checkbox" id="darkToggle"><span class="slider"></span></label></div>
+    <div class="setting-row"><span>字号</span><input type="range" id="fontRange" min="0.85" max="1.5" step="0.05"></div>
+    <div class="setting-row"><span>导出错题</span><button id="btnExportWrong" class="btn ghost">导出</button></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
 </body>
 </html>
