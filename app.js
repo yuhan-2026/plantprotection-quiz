@@ -63,8 +63,12 @@ async function doUnlockConfirm(){const code=$("#unlockCode").value.trim();const 
   msg.style.color="#889";msg.textContent="验证中…";const ok=await tryUnlock(code,unlockBankId);
   if(ok){setUnlocked(unlockBankId);msg.style.color="#1f9d55";msg.textContent="解锁成功！";renderCatalog();setTimeout(async function(){closeUnlock();await enterBank(unlockBankId);},600);}
   else{msg.style.color="#d9534f";msg.textContent="兑换码无效，请核对";}}
+function populateSourceFilter(){const sel=$("#filterSource");const cur=sel.value;
+  const srcs=[];B.questions.forEach(q=>{if(q.source&&srcs.indexOf(q.source)<0)srcs.push(q.source);});
+  sel.innerHTML='<option value="">全部</option>'+srcs.map(function(x){return '<option value="'+escapeHtml(x)+'">'+escapeHtml(x)+'</option>';}).join("");
+  sel.value=(cur&&srcs.indexOf(cur)>=0)?cur:"";}
 function renderHome(){if(!B||!isUnlocked(B.bankId)){showCatalog();return;}showOnly("screenHome");
-  $("#homeTitle").textContent=B.title;renderBankSelect();renderStats();}
+  $("#homeTitle").textContent=B.title;renderBankSelect();populateSourceFilter();renderStats();}
 
 function renderStats(){const st=bs(B.bankId);let answered=0,right=0;
   B.questions.forEach(q=>{const r=st.results[q.id];if(r){answered++;if(r==="right")right++;}});
@@ -92,6 +96,7 @@ function fmt(t){t=Math.max(0,t);const m=Math.floor(t/60),s=t%60;return String(m)
 function updateTimer(){if(S&&S.exam)$("#examTimer").textContent=fmt(S.exam.remaining);}
 
 function answerText(q){if(q.type==="fill")return typeof q.answer==="string"?q.answer:(Array.isArray(q.answer)?q.answer.join("、"):"");
+  if(q.type==="judge")return (q.answer||[]).map(function(i){return (q.options&&q.options[i])||"";}).join("、");
   return (q.answer||[]).map(i=>String.fromCharCode(65+i)).join("");}
 
 function renderQ(){const q=S.list[S.idx],st=bs(S.bankId);
