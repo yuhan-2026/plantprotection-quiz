@@ -50,8 +50,7 @@ function setLocked(locked){const lp=$("#lockPanel");if(lp)lp.classList.toggle("h
 function showCatalog(){showOnly("screenCatalog");renderCatalog();}
 function renderCatalog(){const wrap=$("#catalogList");wrap.innerHTML="";if(!CATALOG.length){wrap.innerHTML='<p style="color:#889">暂无题库</p>';return;}
   CATALOG.forEach(function(b){const unlocked=isUnlocked(b.id);const card=document.createElement("div");card.className="bank-card";
-    const price=(typeof b.price==="number"?(b.price/100).toFixed(2):(b.price||""));
-    card.innerHTML='<div class="bc-head"><h3>'+escapeHtml(b.title)+'</h3><span class="price">¥'+price+'</span></div>'+
+    card.innerHTML='<div class="bc-head"><h3>'+escapeHtml(b.title)+'</h3></div>'+
       '<p class="bc-desc">'+escapeHtml(b.desc||"")+'</p>'+
       '<button class="btn main bc-btn">'+(unlocked?"开始刷题":"输入兑换码解锁")+'</button>';
     card.querySelector(".bc-btn").onclick=function(){if(isUnlocked(b.id))enterBank(b.id);else openUnlock(b.id);};
