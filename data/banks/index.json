@@ -6,6 +6,13 @@
       "desc": "农业昆虫学 + 植物病理 · 879 题",
       "price": 990,
       "file": "plantprotection.json"
+    },
+    {
+      "id": "precisionag",
+      "title": "精准农业",
+      "desc": "精准农业复习题 · 384 题",
+      "price": 990,
+      "file": "precisionag.json"
     }
   ]
 }
