@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>题库小店</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 题库列表 -->
+  <div id="catalogView" class="wrap">
+    <header class="hero">
+      <h1>题库小店</h1>
+      <p>微信私聊获取兑换码，输入即可解锁对应题库刷题</p>
+    </header>
+    <div id="bankList" class="bank-list"></div>
+    <p class="shop-note">获取兑换码：微信私聊（微信号：<b>15843680768</b>）<br>付款后我把兑换码发你，回到本页输入即可解锁。</p>
+  </div>
+
+  <!-- 刷题 -->
+  <div id="quizView" class="wrap hidden">
+    <div class="topbar">
+      <button class="link" id="backBtn">← 返回</button>
+      <span id="progress">第 1 / 1 题</span>
+      <span id="scoreTag">已答对 0</span>
+    </div>
+    <div class="stem" id="stem"></div>
+    <div class="options" id="options"></div>
+    <div class="analysis hidden" id="analysis"></div>
+    <div class="actions">
+      <button class="btn btn-main" id="confirmBtn">确认作答</button>
+      <button class="btn btn-next hidden" id="nextBtn">下一题</button>
+      <div id="fillGrade" class="fill-grade hidden">
+        <button class="btn btn-main" id="fillRight">我答对了</button>
+        <button class="btn btn-ghost" id="fillWrong">我答错了</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 成绩 -->
+  <div id="resultView" class="wrap hidden">
+    <div class="circle"><span id="rate">0</span><small>%</small></div>
+    <p class="sub" id="scoreText">答对 0 / 0</p>
+    <p class="comment" id="comment"></p>
+    <button class="btn btn-main" id="againBtn">再刷一遍</button>
+    <button class="btn btn-ghost" id="homeBtn">返回题库列表</button>
+  </div>
+
+  <!-- 解锁弹窗 -->
+  <div id="unlockModal" class="modal hidden">
+    <div class="modal-box">
+      <h3>输入激活码解锁</h3>
+      <p id="unlockBankName" class="muted"></p>
+      <input id="codeInput" type="text" placeholder="例如 RICE-8F3K-2M9Q" autocomplete="off" />
+      <p id="unlockMsg" class="msg"></p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" id="cancelUnlock">取消</button>
+        <button class="btn btn-main" id="doUnlock">解锁</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
