@@ -1,28 +1,10 @@
 {
   "codes": [
     {
-      "h": "f4df9d024eae667f2a53e8c062fc95f956e945f9e3174fdae7af118cf2ca179b",
-      "bankId": "plantprotection",
-      "buyer": "演示买家",
-      "createdAt": "2026-12-06 10:47:11"
-    },
-    {
-      "h": "1b23421db1fdf50c5ad45423d0604795cc5e74b56006582560b700d5238a5676",
-      "bankId": "plantprotection",
-      "buyer": "测试-王五",
-      "createdAt": "2026-12-06 12:17:18"
-    },
-    {
-      "h": "2ea2a02abf5da1af538e3a17adf9d6155040d2432573ef182f9adc874b049877",
-      "bankId": "plantprotection",
-      "buyer": "jyh",
-      "createdAt": "2026-12-06 12:24:36"
-    },
-    {
-      "h": "dbc1e196825ef06e61d00cb9e9817cb712d36b5c232ce25febd1021ef97056ac",
-      "bankId": "precisionag",
-      "buyer": "测试-精准",
-      "createdAt": "2026-12-06 13:14:23"
+      "h": "eba5dbadc104b47645663de80f2b6cfbb882bf3e9df0568e0a241ca0847ed272",
+      "bankId": "zwbh",
+      "buyer": "测试-植物保护",
+      "createdAt": "2026-12-06 13:24:52"
     }
   ]
 }
