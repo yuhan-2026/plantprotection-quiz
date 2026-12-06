@@ -11,6 +11,12 @@
       "bankId": "jzny",
       "buyer": "测试-精准",
       "createdAt": "2026-12-06 13:24:56"
+    },
+    {
+      "h": "8988818ddb8e7d65a585ccdc6308a6083efb6274fc282ee2867bf2dda7fd3884",
+      "bankId": "zwbh",
+      "buyer": "1",
+      "createdAt": "2026-12-06 14:31:08"
     }
   ]
 }
