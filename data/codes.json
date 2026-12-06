@@ -17,6 +17,12 @@
       "bankId": "plantprotection",
       "buyer": "jyh",
       "createdAt": "2026-12-06 12:24:36"
+    },
+    {
+      "h": "dbc1e196825ef06e61d00cb9e9817cb712d36b5c232ce25febd1021ef97056ac",
+      "bankId": "precisionag",
+      "buyer": "测试-精准",
+      "createdAt": "2026-12-06 13:14:23"
     }
   ]
 }
