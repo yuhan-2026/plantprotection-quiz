@@ -83,3 +83,20 @@ body.dark .mode-btn{background:#1e2528;border-color:#2a3033;color:#dfe6e1}
 .slider:before{content:"";position:absolute;width:20px;height:20px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
 .switch input:checked+.slider{background:#1f6f43}
 .switch input:checked+.slider:before{transform:translateX(20px)}
+
+.catalog-hero{padding:8px 4px 16px}
+.catalog-hero h1{font-size:24px;margin:0 0 6px}
+.catalog-sub{color:#667;font-size:14px;margin:0}
+.catalog-list{display:grid;gap:14px}
+.bank-card{background:#fff;border:1px solid #e6ece7;border-radius:16px;padding:18px;box-shadow:0 6px 18px rgba(0,0,0,.05)}
+body.dark .bank-card{background:#1e2528;border-color:#2a3033;color:#dfe6e1}
+.bc-head{display:flex;justify-content:space-between;align-items:center}
+.bc-head h3{margin:0;font-size:18px}
+.price{color:#e08a1e;font-weight:700;font-size:18px}
+.bc-desc{color:#667;font-size:13px;margin:8px 0 16px}
+.bc-btn{width:100%}
+.catalog-foot{text-align:center;color:#889;font-size:13px;margin-top:24px}
+.code-input{width:100%;padding:13px;border:1px solid #dfe6e1;border-radius:10px;font-size:16px;text-align:center;letter-spacing:1px}
+.unlock-msg{min-height:20px;text-align:center;font-size:14px;margin:10px 0 0}
+.unlock-tip{text-align:center;color:#889;font-size:13px;margin-top:6px}
+.hero-top h1{flex:1;text-align:center;margin:0}
