@@ -7,10 +7,21 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<!-- 题库列表 -->
+<section id="screenCatalog" class="screen">
+  <header class="catalog-hero">
+    <h1>题库小店</h1>
+    <p class="catalog-sub">选择题库，输入兑换码解锁后开始刷题</p>
+  </header>
+  <div id="catalogList" class="catalog-list"></div>
+  <div class="catalog-foot">获取兑换码：微信私聊 15843680768</div>
+</section>
+
 <!-- 首页 -->
 <section id="screenHome" class="screen">
   <header class="hero">
     <div class="hero-top">
+      <button id="btnToCatalog" class="ibtn" title="题库列表">←</button>
       <h1 id="homeTitle">植物保护学</h1>
       <div class="hero-btns">
         <button id="btnSettings" class="ibtn" title="设置">⚙</button>
@@ -90,6 +101,17 @@
 </div>
 
 <!-- 设置 -->
+<!-- 兑换解锁 -->
+<div id="unlockOverlay" class="overlay hidden">
+  <div class="overlay-box">
+    <div class="overlay-head"><h3>兑换码解锁</h3><button id="closeUnlock" class="ibtn">×</button></div>
+    <input id="unlockCode" class="code-input" placeholder="输入兑换码，如 PP-XXXX-XXXX">
+    <button id="unlockConfirm" class="btn main" style="width:100%;margin-top:12px">解锁</button>
+    <p id="unlockMsg" class="unlock-msg"></p>
+    <p class="unlock-tip">获取兑换码：微信私聊 15843680768</p>
+  </div>
+</div>
+
 <div id="settingsOverlay" class="overlay hidden">
   <div class="overlay-box">
     <div class="overlay-head"><h3>设置</h3><button id="closeSettings" class="ibtn">×</button></div>
