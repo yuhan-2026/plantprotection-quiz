@@ -27,7 +27,7 @@ async function sha256hex(s){const buf=await crypto.subtle.digest("SHA-256",new T
 function normCode(c){return c.toUpperCase().replace(/[^A-Z0-9]/g,"");}
 async function tryUnlock(code,bankId){const d=await getCodes();const h=await sha256hex(normCode(code));return (d.codes||[]).some(c=>c.h===h&&c.bankId===bankId);}
 
-function showOnly(id){["screenHome","screenQuiz","screenResult"].forEach(x=>$("#"+x).classList.toggle("hidden",x!==id));}
+function showOnly(id){["screenCatalog","screenHome","screenQuiz","screenResult"].forEach(x=>$("#"+x).classList.toggle("hidden",x!==id));}
 function isCustomBank(id){return CATALOG.some(b=>b.id===id&&b.custom);}
 function isUnlocked(id){return isCustomBank(id)||!!unlockedMap()[id];}
 
@@ -45,16 +45,26 @@ async function enterBank(id){const meta=CATALOG.find(b=>b.id===id);if(!meta){toa
 function renderBankSelect(){const sel=$("#bankSelect");if(CATALOG.length<=1){sel.classList.add("hidden");return;}
   sel.classList.remove("hidden");sel.innerHTML=CATALOG.map(b=>'<option value="'+b.id+'"'+(B&&b.id===B.bankId?" selected":"")+'>'+escapeHtml(b.title)+(isUnlocked(b.id)?"":" 🔒")+'</option>').join("");}
 
-function setLocked(locked){
-  $("#lockPanel").classList.toggle("hidden",!locked);
-  [".filters",".search-row",".mode-grid",".home-foot"].forEach(s=>{const el=document.querySelector(s);if(el)el.classList.toggle("hidden",locked);});
-  if(locked)$("#searchResults").classList.add("hidden");
-}
+function setLocked(locked){const lp=$("#lockPanel");if(lp)lp.classList.toggle("hidden",!locked);}
 
-function renderHome(){const id=B.bankId;showOnly("screenHome");
-  $("#homeTitle").textContent=B.title;renderBankSelect();
-  const locked=!isUnlocked(id);setLocked(locked);
-  renderStats();}
+function showCatalog(){showOnly("screenCatalog");renderCatalog();}
+function renderCatalog(){const wrap=$("#catalogList");wrap.innerHTML="";if(!CATALOG.length){wrap.innerHTML='<p style="color:#889">暂无题库</p>';return;}
+  CATALOG.forEach(function(b){const unlocked=isUnlocked(b.id);const card=document.createElement("div");card.className="bank-card";
+    const price=(typeof b.price==="number"?(b.price/100).toFixed(2):(b.price||""));
+    card.innerHTML='<div class="bc-head"><h3>'+escapeHtml(b.title)+'</h3><span class="price">¥'+price+'</span></div>'+
+      '<p class="bc-desc">'+escapeHtml(b.desc||"")+'</p>'+
+      '<button class="btn main bc-btn">'+(unlocked?"开始刷题":"输入兑换码解锁")+'</button>';
+    card.querySelector(".bc-btn").onclick=function(){if(isUnlocked(b.id))enterBank(b.id);else openUnlock(b.id);};
+    wrap.appendChild(card);});}
+let unlockBankId=null;
+function openUnlock(id){unlockBankId=id;$("#unlockCode").value="";$("#unlockMsg").textContent="";$("#unlockOverlay").classList.remove("hidden");}
+function closeUnlock(){$("#unlockOverlay").classList.add("hidden");}
+async function doUnlockConfirm(){const code=$("#unlockCode").value.trim();const msg=$("#unlockMsg");if(!code){msg.style.color="#d9534f";msg.textContent="请输入兑换码";return;}
+  msg.style.color="#889";msg.textContent="验证中…";const ok=await tryUnlock(code,unlockBankId);
+  if(ok){setUnlocked(unlockBankId);msg.style.color="#1f9d55";msg.textContent="解锁成功！";renderCatalog();setTimeout(async function(){closeUnlock();await enterBank(unlockBankId);},600);}
+  else{msg.style.color="#d9534f";msg.textContent="兑换码无效，请核对";}}
+function renderHome(){if(!B||!isUnlocked(B.bankId)){showCatalog();return;}showOnly("screenHome");
+  $("#homeTitle").textContent=B.title;renderBankSelect();renderStats();}
 
 function renderStats(){const st=bs(B.bankId);let answered=0,right=0;
   B.questions.forEach(q=>{const r=st.results[q.id];if(r){answered++;if(r==="right")right++;}});
@@ -197,6 +207,9 @@ function importBank(file){const rd=new FileReader();rd.onload=()=>{try{const d=J
   catch(e){toast("导入失败："+e.message);}};rd.readAsText(file,"utf-8");}
 
 function bind(){
+  $("#btnToCatalog").onclick=showCatalog;
+  $("#closeUnlock").onclick=closeUnlock;
+  $("#unlockConfirm").onclick=doUnlockConfirm;
   document.querySelectorAll(".mode-btn").forEach(b=>b.onclick=()=>startMode(b.dataset.mode));
   $("#btnBack").onclick=goHome;
   $("#btnFav").onclick=toggleFav;
@@ -234,10 +247,9 @@ function buildLockPanel(){const lp=document.createElement("div");lp.id="lockPane
     else{msg.style.color="#d9534f";msg.textContent="兑换码无效，请核对";}};}
 
 async function init(){
-  loadDB();applySettings();buildLockPanel();bind();
+  loadDB();applySettings();bind();
   await loadCatalog();
-  let def=CATALOG.find(b=>isUnlocked(b.id))||CATALOG[0];
-  if(def)await enterBank(def.id);else{$("#homeTitle").textContent="暂无题库";}
+  renderCatalog();showOnly("screenCatalog");
 }
 
 document.addEventListener("DOMContentLoaded",init);
