@@ -1,0 +1,11 @@
+{
+  "banks": [
+    {
+      "id": "plantprotection",
+      "title": "植物保护学",
+      "desc": "农业昆虫学 + 植物病理 · 879 题",
+      "price": 990,
+      "file": "plantprotection.json"
+    }
+  ]
+}
