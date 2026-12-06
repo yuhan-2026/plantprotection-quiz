@@ -1,160 +1,243 @@
-// ============ 基础工具 ============
-const $ = (s) => document.querySelector(s);
-const LS_KEY = "quizstore_unlocked";
-const cache = { catalog: null, codes: null, banks: {} };
+"use strict";
+const $=s=>document.querySelector(s);
+const LS_DATA="quizstore_data_v2", LS_UNLOCK="quizstore_unlocked";
+const TYPE_NAME={single:"单选",multiple:"多选",judge:"判断",fill:"填空/简答"};
+const TYPE_TAG={single:"单",multiple:"多",judge:"判",fill:"填"};
 
-async function sha256Hex(str) {
-  const buf = new TextEncoder().encode(str);
-  const digest = await crypto.subtle.digest("SHA-256", buf);
-  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-function normalizeCode(c) { return (c || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
-function getUnlocked() { try { return JSON.parse(localStorage.getItem(LS_KEY)) || {}; } catch (e) { return {}; } }
-function setUnlocked(m) { localStorage.setItem(LS_KEY, JSON.stringify(m)); }
-function isUnlocked(id) { return !!getUnlocked()[id]; }
-async function loadJSON(url) { const r = await fetch(url, { cache: "no-store" }); if (!r.ok) throw new Error("加载失败 " + url); return r.json(); }
+function defaultDB(){return {settings:{dark:false,font:1.0},banks:{},custom:[]};}
+let DB=defaultDB();
+function loadDB(){try{const d=JSON.parse(localStorage.getItem(LS_DATA)||"null");if(d)DB=Object.assign(defaultDB(),d);}catch(e){}
+  if(!DB.banks)DB.banks={};if(!DB.custom)DB.custom=[];if(!DB.settings)DB.settings={dark:false,font:1.0};}
+function saveDB(){localStorage.setItem(LS_DATA,JSON.stringify(DB));}
+function unlockedMap(){try{return JSON.parse(localStorage.getItem(LS_UNLOCK)||"{}");}catch(e){return {};}}
+function setUnlocked(id){const m=unlockedMap();m[id]=true;localStorage.setItem(LS_UNLOCK,JSON.stringify(m));}
+function bs(id){if(!DB.banks[id])DB.banks[id]={results:{},wrong:[],fav:[],notes:{},lastPos:{}};const b=DB.banks[id];
+  b.results=b.results||{};b.wrong=b.wrong||[];b.fav=b.fav||[];b.notes=b.notes||{};b.lastPos=b.lastPos||{};return b;}
 
-let state = { bank: null, list: [], idx: 0, selected: [], showAnswer: false, score: 0, lastOk: false, isFill: false };
-let unlockTarget = null;
-const LETTERS = ["A","B","C","D","E","F","G","H"];
+let CATALOG=[], B=null, S=null, CODES=null, timerId=null;
 
-async function showCatalog() {
-  $("#catalogView").classList.remove("hidden");
-  $("#quizView").classList.add("hidden");
-  $("#resultView").classList.add("hidden");
-  if (!cache.catalog) cache.catalog = await loadJSON("data/banks/index.json");
-  const box = $("#bankList"); box.innerHTML = "";
-  for (const b of cache.catalog.banks) {
-    const unlocked = isUnlocked(b.id);
-    const card = document.createElement("div"); card.className = "bank-card";
-    card.innerHTML = '<h3>' + escapeHtml(b.title) + '</h3>' +
-      '<p class="desc">' + escapeHtml(b.desc || "") + '</p>' +
-      '<div class="meta"><span class="price">￥' + (b.price / 100).toFixed(2) + '</span>' +
-      (unlocked ? '<span class="tag-unlocked">✓ 已解锁</span>' : '<span class="muted">未解锁</span>') + '</div>';
-    const btn = document.createElement("button");
-    btn.className = "btn " + (unlocked ? "btn-main" : "btn-next");
-    btn.textContent = unlocked ? "开始刷题" : "输入兑换码解锁";
-    btn.onclick = () => unlocked ? startQuiz(b) : openUnlock(b);
-    card.appendChild(btn); box.appendChild(card);
-  }
-}
-function escapeHtml(s){return String(s).replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));}
+function escapeHtml(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function toast(msg){let t=document.getElementById("toast");if(!t){t=document.createElement("div");t.id="toast";document.body.appendChild(t);}
+  t.textContent=msg;t.style.cssText="position:fixed;left:50%;bottom:60px;transform:translateX(-50%);background:rgba(30,40,35,.92);color:#fff;padding:10px 18px;border-radius:22px;font-size:14px;z-index:99;max-width:80%;text-align:center";
+  t.style.opacity="1";clearTimeout(t._t);t._t=setTimeout(()=>{t.style.opacity="0";},1600);}
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
 
-function openUnlock(bank){
-  unlockTarget=bank; $("#unlockBankName").textContent=bank.title; $("#codeInput").value="";
-  $("#unlockMsg").textContent=""; $("#unlockMsg").className="msg";
-  $("#unlockModal").classList.remove("hidden"); setTimeout(()=>$("#codeInput").focus(),50);
-}
-async function doUnlock(){
-  const norm=normalizeCode($("#codeInput").value);
-  if(!norm){showMsg("请输入兑换码",true);return;}
-  if(!cache.codes) cache.codes=await loadJSON("data/codes.json");
-  const hash=await sha256Hex(norm);
-  const hit=(cache.codes.codes||[]).find(c=>c.h===hash);
-  if(!hit){showMsg("兑换码无效，请核对",true);return;}
-  if(hit.bankId!==unlockTarget.id){showMsg("这个码不是本套题库的",true);return;}
-  const m=getUnlocked(); m[unlockTarget.id]=true; setUnlocked(m);
-  showMsg("解锁成功！",false); setTimeout(()=>{closeUnlock();showCatalog();},500);
-}
-function showMsg(t,err){const el=$("#unlockMsg");el.textContent=t;el.className="msg "+(err?"err":"ok");}
-function closeUnlock(){$("#unlockModal").classList.add("hidden");}
+async function getCodes(){if(CODES)return CODES;try{CODES=await (await fetch("data/codes.json",{cache:"no-store"})).json();}catch(e){CODES={codes:[]};}return CODES;}
+async function sha256hex(s){const buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s));return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,"0")).join("");}
+function normCode(c){return c.toUpperCase().replace(/[^A-Z0-9]/g,"");}
+async function tryUnlock(code,bankId){const d=await getCodes();const h=await sha256hex(normCode(code));return (d.codes||[]).some(c=>c.h===h&&c.bankId===bankId);}
 
-async function startQuiz(bank){
-  if(!cache.banks[bank.id]) cache.banks[bank.id]=await loadJSON("data/banks/"+bank.file);
-  state={bank,list:cache.banks[bank.id].questions,idx:0,selected:[],showAnswer:false,score:0,lastOk:false,isFill:false};
-  $("#catalogView").classList.add("hidden"); $("#resultView").classList.add("hidden");
-  $("#quizView").classList.remove("hidden"); renderQuestion();
+function showOnly(id){["screenHome","screenQuiz","screenResult"].forEach(x=>$("#"+x).classList.toggle("hidden",x!==id));}
+function isCustomBank(id){return CATALOG.some(b=>b.id===id&&b.custom);}
+function isUnlocked(id){return isCustomBank(id)||!!unlockedMap()[id];}
+
+async function loadCatalog(){CATALOG=[];
+  try{const idx=await (await fetch("data/banks/index.json",{cache:"no-store"})).json();
+    (idx.banks||[]).forEach(b=>CATALOG.push({id:b.id,title:b.title,desc:b.desc,price:b.price,file:b.file}));}catch(e){}
+  DB.custom.forEach(cb=>CATALOG.push({id:cb.id,title:cb.title,questions:cb.questions,custom:true,desc:"自定义导入"}));}
+
+async function enterBank(id){const meta=CATALOG.find(b=>b.id===id);if(!meta){toast("题库不存在");return;}
+  let data;if(meta.custom){data={title:meta.title,questions:meta.questions};}
+  else{data=await (await fetch("data/banks/"+meta.file,{cache:"no-store"})).json();}
+  B={bankId:id,title:data.title||meta.title,questions:data.questions||[]};
+  renderHome();}
+
+function renderBankSelect(){const sel=$("#bankSelect");if(CATALOG.length<=1){sel.classList.add("hidden");return;}
+  sel.classList.remove("hidden");sel.innerHTML=CATALOG.map(b=>'<option value="'+b.id+'"'+(B&&b.id===B.bankId?" selected":"")+'>'+escapeHtml(b.title)+(isUnlocked(b.id)?"":" 🔒")+'</option>').join("");}
+
+function setLocked(locked){
+  $("#lockPanel").classList.toggle("hidden",!locked);
+  [".filters",".search-row",".mode-grid",".home-foot"].forEach(s=>{const el=document.querySelector(s);if(el)el.classList.toggle("hidden",locked);});
+  if(locked)$("#searchResults").classList.add("hidden");
 }
 
-function renderQuestion(){
-  const q=state.list[state.idx];
-  state.isFill=(q.type==="fill");
-  $("#progress").textContent="第 "+(state.idx+1)+" / "+state.list.length+" 题";
-  $("#scoreTag").textContent="已答对 "+state.score;
-  const typeName={multiple:"多选题",judge:"判断题",fill:"填空题/简答"}[q.type]||"单选题";
-  $("#stem").innerHTML='<span class="qtype">'+typeName+'</span>'+escapeHtml(q.stem);
+function renderHome(){const id=B.bankId;showOnly("screenHome");
+  $("#homeTitle").textContent=B.title;renderBankSelect();
+  const locked=!isUnlocked(id);setLocked(locked);
+  renderStats();}
 
-  const optBox=$("#options"); optBox.innerHTML="";
-  state.selected=[]; state.showAnswer=false;
-  $("#analysis").classList.add("hidden");
-  $("#fillGrade").classList.add("hidden");
-  $("#nextBtn").classList.add("hidden");
-  const cb=$("#confirmBtn");
+function renderStats(){const st=bs(B.bankId);let answered=0,right=0;
+  B.questions.forEach(q=>{const r=st.results[q.id];if(r){answered++;if(r==="right")right++;}});
+  const acc=answered?Math.round(right/answered*100):0;
+  $("#homeStats").innerHTML="<div><b>"+B.questions.length+"</b>总题</div><div><b>"+answered+"</b>已做</div><div><b>"+acc+"%</b>正确率</div><div><b>"+st.wrong.length+"</b>错题</div><div><b>"+st.fav.length+"</b>收藏</div>";}
 
-  if(state.isFill){
-    cb.textContent="显示答案"; cb.disabled=false; cb.classList.remove("hidden");
-  } else {
-    (q.options||[]).forEach((text,i)=>{
-      const el=document.createElement("div"); el.className="opt"; el.dataset.idx=i;
-      el.innerHTML='<span class="opt-idx">'+LETTERS[i]+'</span><span class="opt-text">'+escapeHtml(text)+'</span>';
-      el.onclick=()=>onChoose(i); optBox.appendChild(el);
-    });
-    cb.textContent="确认作答"; cb.disabled=true; cb.classList.remove("hidden");
-  }
+function matchFilter(q){const ft=$("#filterType").value,fs=$("#filterSource").value;
+  if(ft&&q.type!==ft)return false;if(fs&&q.source!==fs)return false;return true;}
+
+function startMode(mode){const id=B.bankId,st=bs(id);
+  let base=B.questions.filter(matchFilter);
+  if(mode==="wrong"){base=base.filter(q=>st.wrong.includes(q.id));if(!base.length){toast("错题本是空的，先去刷题吧~");return;}}
+  if(mode==="fav"){base=base.filter(q=>st.fav.includes(q.id));if(!base.length){toast("还没有收藏题目，刷题时点右上角★收藏");return;}}
+  if(mode==="random"){base=shuffle(base.slice());}
+  if(mode==="exam"){base=base.filter(q=>q.type!=="fill");if(base.length<5){toast("可考题目太少");return;}base=shuffle(base.slice()).slice(0,Math.min(50,base.length));startExam(base);return;}
+  if(!base.length){toast("当前筛选下没有题目");return;}
+  S={bankId:id,list:base,idx:0,mode,picked:new Array(base.length).fill(null),status:new Array(base.length).fill(null),showAnswer:false,exam:null};
+  if(mode==="sequence"||mode==="random"){const lp=st.lastPos[mode]||0;if(lp>0&&lp<base.length){S.idx=lp;toast("已续做上次第"+(lp+1)+"题");}}
+  showOnly("screenQuiz");renderQ();}
+
+function startExam(base){S={bankId:B.bankId,list:base,idx:0,mode:"exam",picked:new Array(base.length).fill(null),status:new Array(base.length).fill(null),showAnswer:false,exam:{remaining:base.length*60}};
+  showOnly("screenQuiz");renderQ();startTimer();}
+function startTimer(){clearInterval(timerId);timerId=setInterval(()=>{if(!S||!S.exam){clearInterval(timerId);return;}S.exam.remaining--;updateTimer();if(S.exam.remaining<=0){clearInterval(timerId);submitExam(true);}},1000);updateTimer();}
+function fmt(t){t=Math.max(0,t);const m=Math.floor(t/60),s=t%60;return String(m).padStart(2,"0")+":"+String(s).padStart(2,"0");}
+function updateTimer(){if(S&&S.exam)$("#examTimer").textContent=fmt(S.exam.remaining);}
+
+function answerText(q){if(q.type==="fill")return typeof q.answer==="string"?q.answer:(Array.isArray(q.answer)?q.answer.join("、"):"");
+  return (q.answer||[]).map(i=>String.fromCharCode(65+i)).join("");}
+
+function renderQ(){const q=S.list[S.idx],st=bs(S.bankId);
+  $("#qProgress").textContent=(S.idx+1)+"/"+S.list.length;
+  $("#qScore").textContent="对 "+S.status.filter(x=>x==="right").length;
+  $("#btnFav").textContent=st.fav.includes(q.id)?"★":"☆";
+  if(S.exam){$("#examTimer").classList.remove("hidden");updateTimer();}else{$("#examTimer").classList.add("hidden");}
+  $("#stem").innerHTML='<span class="qtag">'+(TYPE_NAME[q.type]||"")+'</span>'+(q.source?'<span class="stag">'+escapeHtml(q.source)+'</span>':'')+'<div style="margin-top:10px">'+escapeHtml(q.stem)+'</div>';
+  renderOptions(q);
+  const an=$("#analysis"),graded=S.status[S.idx];
+  an.classList.add("hidden");an.innerHTML="";
+  if(q.type==="fill"){
+    if(S.showAnswer||graded){an.classList.remove("hidden");an.innerHTML='<div class="res">参考答案：</div>'+escapeHtml(answerText(q))+(q.analysis?"\n辨析："+escapeHtml(q.analysis):"");}
+  }else if(graded){const ok=graded==="right";an.classList.remove("hidden");
+    an.innerHTML='<div class="res '+(ok?"good":"bad")+'">'+(ok?"✓ 回答正确":"✗ 回答错误")+"　正确答案："+answerText(q)+"</div>"+(q.analysis?escapeHtml(q.analysis):"");
+  }else if(S.mode==="recite"){an.classList.remove("hidden");an.innerHTML='<div class="res">正确答案：'+answerText(q)+"</div>"+(q.analysis?escapeHtml(q.analysis):"");}
+  $("#noteBox").value=st.notes[q.id]||"";
+  renderActions();}
+
+function renderOptions(q){const wrap=$("#options");wrap.innerHTML="";const graded=S.status[S.idx];
+  if(q.type==="fill"){wrap.innerHTML='<div style="color:#889;font-size:14px;padding:8px 0">这是一道填空/简答题，想好后点“显示答案”对照自评。</div>';return;}
+  (q.options||[]).forEach((text,i)=>{const div=document.createElement("div");div.className="opt";
+    const picked=(S.picked[S.idx]||[]).includes(i);if(picked)div.classList.add("picked");
+    if(graded){if((q.answer||[]).includes(i))div.classList.add("right");else if(picked)div.classList.add("wrong");}
+    if(S.mode==="recite"){if((q.answer||[]).includes(i))div.classList.add("right");}
+    div.innerHTML='<div class="oi">'+String.fromCharCode(65+i)+'</div><div class="ot">'+escapeHtml(text)+"</div>";
+    if(S.mode!=="recite")div.onclick=()=>onPick(i);
+    wrap.appendChild(div);});}
+
+function onPick(i){const q=S.list[S.idx];
+  if(S.mode==="exam"){S.picked[S.idx]=S.picked[S.idx]||[];
+    if(q.type==="multiple"){const arr=S.picked[S.idx],p=arr.indexOf(i);if(p>=0)arr.splice(p,1);else arr.push(i);}
+    else S.picked[S.idx]=[i];
+    renderQ();return;}
+  if(S.status[S.idx])return;
+  if(q.type==="multiple"){S.picked[S.idx]=S.picked[S.idx]||[];const arr=S.picked[S.idx],p=arr.indexOf(i);if(p>=0)arr.splice(p,1);else arr.push(i);renderQ();return;}
+  S.picked[S.idx]=[i];gradeCurrent();}
+
+function gradeCurrent(){const q=S.list[S.idx],pick=(S.picked[S.idx]||[]).slice().sort().join(","),ans=(q.answer||[]).slice().sort().join(",");
+  const ok=pick===ans&&pick!=="";S.status[S.idx]=ok?"right":"wrong";updateResult(q,ok);renderQ();}
+function selfGrade(ok){const q=S.list[S.idx];S.status[S.idx]=ok?"right":"wrong";updateResult(q,ok);renderQ();}
+function updateResult(q,ok){const st=bs(S.bankId);st.results[q.id]=ok?"right":"wrong";
+  const idx=st.wrong.indexOf(q.id);
+  if(ok){if(idx>=0)st.wrong.splice(idx,1);}
+  else{if(idx<0)st.wrong.push(q.id);}
+  st.lastPos[S.mode]=S.idx;saveDB();}
+
+function renderActions(){const q=S.list[S.idx],graded=!!S.status[S.idx],act=$("#quizActions");act.innerHTML="";
+  const prev=()=>{S.idx--;renderQ();},next=()=>{S.idx++;renderQ();};
+  const mk=(label,cls,fn)=>{const b=document.createElement("button");b.className="btn "+cls;b.textContent=label;b.onclick=fn;act.appendChild(b);};
+  if(S.mode==="recite"){if(S.idx>0)mk("上一题","ghost",prev);if(S.idx<S.list.length-1)mk("下一题","next",next);return;}
+  if(S.mode==="exam"){if(S.idx>0)mk("上一题","ghost",prev);if(S.idx<S.list.length-1)mk("下一题","next",next);mk("答题卡","ghost",openCard);mk("交卷","main",()=>submitExam(false));return;}
+  if(q.type==="fill"){
+    if(!graded){if(!S.showAnswer){mk("显示答案","main",()=>{S.showAnswer=true;renderQ();});}else{mk("答对了","ghost",()=>selfGrade(true));mk("答错了","ghost",()=>selfGrade(false));}}
+    else{if(S.idx>0)mk("上一题","ghost",prev);if(S.idx<S.list.length-1)mk("下一题","next",next);else mk("完成","main",goHome);}
+    return;}
+  if(!graded){if(q.type==="multiple")mk("确认作答","main",gradeCurrent);else{const t=document.createElement("div");t.style.cssText="color:#889;font-size:13px";t.textContent="点选项作答";act.appendChild(t);}}
+  else{if(S.idx>0)mk("上一题","ghost",prev);if(S.idx<S.list.length-1)mk("下一题","next",next);else mk("完成","main",goHome);}}
+
+function openCard(){renderCard();$("#cardOverlay").classList.remove("hidden");}
+function closeCard(){$("#cardOverlay").classList.add("hidden");}
+function renderCard(){const grid=$("#cardGrid");grid.innerHTML="";
+  S.list.forEach((q,i)=>{const c=document.createElement("div");c.className="card-cell";
+    if(S.mode==="exam"){const p=S.picked[i];if(p&&p.length)c.classList.add("done");}
+    else{if(S.status[i]==="right")c.classList.add("right");else if(S.status[i]==="wrong")c.classList.add("wrong");else if(S.picked[i]&&S.picked[i].length)c.classList.add("done");}
+    if(i===S.idx)c.classList.add("cur");
+    c.textContent=(i+1);c.onclick=()=>{S.idx=i;closeCard();renderQ();};grid.appendChild(c);});
+  $("#btnSubmitExam").classList.toggle("hidden",S.mode!=="exam");}
+
+function submitExam(auto){if(!S||S.mode!=="exam")return;clearInterval(timerId);
+  let right=0;S.list.forEach((q,i)=>{const p=S.picked[i];if(p&&p.length){const ok=p.slice().sort().join(",")===((q.answer||[]).slice().sort().join(","));S.status[i]=ok?"right":"wrong";updateResult(q,ok);if(ok)right++;}});
+  const total=S.list.length;const rate=Math.round(right/total*100);showResult(rate,right,total,auto);}
+
+function showResult(rate,right,total,auto){showOnly("screenResult");
+  $("#resultRate").textContent=rate;
+  $("#resultText").textContent="答对 "+right+" / "+total+" 题（及格线 60%）";
+  $("#resultComment").textContent=rate>=60?(rate>=85?"优秀！稳了 👍":"及格啦，继续加油！"):"还差一点，去错题本复盘一下~";
+  $("#btnResultComment2")?0:0;}
+
+function goHome(){clearInterval(timerId);if(S&&S.exam)S.exam=null;renderHome();}
+
+function toggleFav(){const q=S.list[S.idx],st=bs(S.bankId);const i=st.fav.indexOf(q.id);
+  if(i>=0)st.fav.splice(i,1);else st.fav.push(q.id);saveDB();$("#btnFav").textContent=st.fav.includes(q.id)?"★":"☆";}
+
+function doSearch(){const q=$("#searchInput").value.trim().toLowerCase();const box=$("#searchResults");
+  if(!q){box.classList.add("hidden");return;}
+  const hits=B.questions.map((x,i)=>({x,i})).filter(o=>o.x.stem.toLowerCase().includes(q)).slice(0,30);
+  box.classList.remove("hidden");
+  if(!hits.length){box.innerHTML='<div class="sr-item">没找到相关题目</div>';return;}
+  box.innerHTML=hits.map(o=>'<div class="sr-item" data-i="'+o.i+'">['+(TYPE_NAME[o.x.type]||"")+'] '+escapeHtml(o.x.stem.slice(0,50))+'…</div>').join("");
+  Array.from(box.querySelectorAll(".sr-item")).forEach(el=>{el.onclick=()=>{const i=+el.dataset.i;
+    S={bankId:B.bankId,list:B.questions.slice(),idx:i,mode:"sequence",picked:new Array(B.questions.length).fill(null),status:new Array(B.questions.length).fill(null),showAnswer:false,exam:null};
+    box.classList.add("hidden");showOnly("screenQuiz");renderQ();};});}
+
+function applySettings(){document.body.classList.toggle("dark",!!DB.settings.dark);
+  document.documentElement.style.setProperty("--fs",DB.settings.font||1.0);
+  $("#darkToggle").checked=!!DB.settings.dark;$("#fontRange").value=DB.settings.font||1.0;}
+
+function exportWrong(){const st=bs(B.bankId);const qs=B.questions.filter(q=>st.wrong.includes(q.id));
+  if(!qs.length){toast("错题本是空的");return;}
+  let txt="植物保护学 · 错题本（共"+qs.length+"题）\n\n";
+  qs.forEach((q,n)=>{txt+=(n+1)+". ["+(TYPE_NAME[q.type]||"")+"] "+q.stem+"\n";
+    if(q.options)q.options.forEach((o,i)=>{txt+="   "+String.fromCharCode(65+i)+". "+o+"\n";});
+    txt+="   答案："+answerText(q)+"\n\n";});
+  const blob=new Blob([txt],{type:"text/plain;charset=utf-8"});const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);a.download="错题本.txt";a.click();}
+
+function importBank(file){const rd=new FileReader();rd.onload=()=>{try{const d=JSON.parse(rd.result);
+    if(!d.questions||!Array.isArray(d.questions))throw new Error("缺少 questions 数组");
+    const id="custom_"+Date.now();const title=d.title||("导入题库"+DB.custom.length);
+    DB.custom.push({id,title,questions:d.questions});saveDB();
+    loadCatalog().then(()=>enterBank(id));toast("导入成功："+title+"（"+d.questions.length+"题）");}
+  catch(e){toast("导入失败："+e.message);}};rd.readAsText(file,"utf-8");}
+
+function bind(){
+  document.querySelectorAll(".mode-btn").forEach(b=>b.onclick=()=>startMode(b.dataset.mode));
+  $("#btnBack").onclick=goHome;
+  $("#btnFav").onclick=toggleFav;
+  $("#btnCard").onclick=openCard;
+  $("#closeCard").onclick=closeCard;
+  $("#btnSubmitExam").onclick=()=>submitExam(false);
+  $("#btnSettings").onclick=()=>{$("#settingsOverlay").classList.remove("hidden");applySettings();};
+  $("#closeSettings").onclick=()=>$("#settingsOverlay").classList.add("hidden");
+  $("#darkToggle").onchange=e=>{DB.settings.dark=e.target.checked;saveDB();applySettings();};
+  $("#fontRange").oninput=e=>{DB.settings.font=+e.target.value;saveDB();applySettings();};
+  $("#btnExportWrong").onclick=exportWrong;
+  $("#searchBtn").onclick=doSearch;
+  $("#searchInput").addEventListener("keydown",e=>{if(e.key==="Enter")doSearch();});
+  $("#noteBox").addEventListener("input",e=>{if(!S)return;const q=S.list[S.idx];bs(S.bankId).notes[q.id]=e.target.value;saveDB();});
+  $("#bankSelect").onchange=e=>enterBank(e.target.value);
+  $("#btnImport").onclick=()=>$("#importFile").click();
+  $("#importFile").onchange=e=>{if(e.target.files[0])importBank(e.target.files[0]);e.target.value="";};
+  $("#btnResultHome").onclick=goHome;
+  $("#btnResultRetry").onclick=()=>{const base=B.questions.filter(matchFilter).filter(q=>q.type!=="fill");startExam(shuffle(base.slice()).slice(0,Math.min(50,base.length)));};
 }
 
-function onChoose(i){
-  if(state.showAnswer) return;
-  const q=state.list[state.idx];
-  if(q.type==="multiple"){const s=new Set(state.selected); s.has(i)?s.delete(i):s.add(i); state.selected=Array.from(s).sort((a,b)=>a-b);}
-  else state.selected=[i];
-  [...$("#options").children].forEach((el,idx)=>el.classList.toggle("picked",state.selected.includes(idx)));
-  $("#confirmBtn").disabled=state.selected.length===0;
+function buildLockPanel(){const lp=document.createElement("div");lp.id="lockPanel";lp.className="hidden";
+  lp.innerHTML='<div style="background:#fff;border-radius:16px;padding:24px;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.06)">'+
+    '<p style="font-size:16px;margin:0 0 16px">🔒 该题库未解锁</p>'+
+    '<input id="codeInput" placeholder="输入兑换码" style="width:100%;padding:12px;border:1px solid #dfe6e1;border-radius:10px;text-align:center;font-size:16px;letter-spacing:1px">'+
+    '<button id="doUnlock" style="margin-top:12px;width:100%;padding:12px;border:none;border-radius:10px;background:#1f6f43;color:#fff;font-size:16px;cursor:pointer">解锁</button>'+
+    '<p id="unlockMsg" style="min-height:20px;color:#d9534f;font-size:14px;margin:10px 0 0"></p>'+
+    '<p style="color:#889;font-size:13px;margin-top:8px">获取兑换码：微信私聊 15843680768</p></div>';
+  const filters=$("#screenHome .filters");filters.parentNode.insertBefore(lp,filters);
+  lp.querySelector("#doUnlock").onclick=async()=>{const code=lp.querySelector("#codeInput").value;
+    if(!code){lp.querySelector("#unlockMsg").textContent="请输入兑换码";return;}
+    const msg=lp.querySelector("#unlockMsg");msg.style.color="#889";msg.textContent="验证中…";
+    const ok=await tryUnlock(code,B.bankId);
+    if(ok){setUnlocked(B.bankId);msg.style.color="#1f9d55";msg.textContent="解锁成功！";setTimeout(()=>renderHome(),400);}
+    else{msg.style.color="#d9534f";msg.textContent="兑换码无效，请核对";}};}
+
+async function init(){
+  loadDB();applySettings();buildLockPanel();bind();
+  await loadCatalog();
+  let def=CATALOG.find(b=>isUnlocked(b.id))||CATALOG[0];
+  if(def)await enterBank(def.id);else{$("#homeTitle").textContent="暂无题库";}
 }
 
-function confirmAnswer(){
-  if(state.showAnswer) return;
-  const q=state.list[state.idx];
-  if(state.isFill){
-    state.showAnswer=true;
-    const box=$("#analysis"); box.classList.remove("hidden");
-    box.innerHTML='<div class="ans-label">答案：</div><div class="ans-body">'+escapeHtml(q.answer)+'</div>';
-    $("#confirmBtn").classList.add("hidden");
-    $("#fillGrade").classList.remove("hidden");
-    return;
-  }
-  if(!state.selected.length) return;
-  const ans=q.answer.slice().sort((a,b)=>a-b), sel=state.selected.slice().sort((a,b)=>a-b);
-  const ok=ans.length===sel.length&&ans.every((v,i)=>v===sel[i]);
-  state.lastOk=ok; state.showAnswer=true; if(ok) state.score++;
-  $("#scoreTag").textContent="已答对 "+state.score;
-  [...$("#options").children].forEach((el,idx)=>{el.classList.remove("picked"); if(ans.includes(idx))el.classList.add("right"); else if(sel.includes(idx))el.classList.add("wrong");});
-  const ansText=ans.map(i=>LETTERS[i]).join("");
-  const box=$("#analysis"); box.classList.remove("hidden");
-  box.innerHTML='<div class="res '+(ok?"good":"bad")+'">'+(ok?"✓ 回答正确":"✗ 回答错误")+'</div><div>正确答案：'+ansText+'</div>'+(q.analysis?'<div class="ana">解析：'+escapeHtml(q.analysis)+'</div>':'');
-  $("#confirmBtn").classList.add("hidden");
-  const nb=$("#nextBtn"); nb.classList.remove("hidden"); nb.textContent=state.idx+1>=state.list.length?"查看成绩":"下一题";
-}
-
-function gradeFill(correct){
-  if(correct) state.score++;
-  $("#scoreTag").textContent="已答对 "+state.score;
-  $("#fillGrade").classList.add("hidden");
-  const nb=$("#nextBtn"); nb.classList.remove("hidden"); nb.textContent=state.idx+1>=state.list.length?"查看成绩":"下一题";
-}
-
-function nextQuestion(){
-  if(state.idx+1>=state.list.length){showResult();return;}
-  state.idx++; renderQuestion();
-}
-function showResult(){
-  const total=state.list.length; const rate=total?Math.round(state.score/total*100):0;
-  let comment="继续加油，多刷几遍就熟了。";
-  if(rate>=90)comment="非常扎实！"; else if(rate>=70)comment="掌握得不错，个别点再巩固。"; else if(rate>=50)comment="基础尚可，重点复习错题。";
-  $("#quizView").classList.add("hidden"); $("#resultView").classList.remove("hidden");
-  $("#rate").textContent=rate; $("#scoreText").textContent="答对 "+state.score+" / "+total; $("#comment").textContent=comment;
-}
-
-window.addEventListener("DOMContentLoaded",()=>{
-  showCatalog();
-  $("#backBtn").onclick=showCatalog;
-  $("#confirmBtn").onclick=confirmAnswer;
-  $("#nextBtn").onclick=nextQuestion;
-  $("#doUnlock").onclick=doUnlock;
-  $("#cancelUnlock").onclick=closeUnlock;
-  $("#codeInput").addEventListener("keydown",e=>{if(e.key==="Enter")doUnlock();});
-  document.getElementById("fillRight").onclick=()=>gradeFill(true);
-  document.getElementById("fillWrong").onclick=()=>gradeFill(false);
-  $("#againBtn").onclick=()=>startQuiz(state.bank);
-  $("#homeBtn").onclick=showCatalog;
-});
+document.addEventListener("DOMContentLoaded",init);
