@@ -29,7 +29,7 @@ async function tryUnlock(code,bankId){const d=await getCodes();const h=await sha
 
 function showOnly(id){["screenCatalog","screenHome","screenQuiz","screenResult"].forEach(x=>$("#"+x).classList.toggle("hidden",x!==id));}
 function isCustomBank(id){return CATALOG.some(b=>b.id===id&&b.custom);}
-function isUnlocked(id){return isCustomBank(id)||!!unlockedMap()[id];}
+function isUnlocked(id){return true;}   // 全开放：不再校验兑换码
 
 async function loadCatalog(){CATALOG=[];
   try{const idx=await (await fetch("data/banks/index.json",{cache:"no-store"})).json();

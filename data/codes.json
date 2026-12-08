@@ -47,6 +47,18 @@
       "bankId": "zwbh",
       "buyer": "6",
       "createdAt": "2026-12-06 14:42:43"
+    },
+    {
+      "h": "830f3382354b1b7fa6e45ed5d8ca24578993e7e05a90a1ea13526bbcb2592ea1",
+      "bankId": "trfl",
+      "buyer": "自用-土壤肥料学",
+      "createdAt": "2026-12-08 16:02:09"
+    },
+    {
+      "h": "73b1dd15f9789661b4e7b728aca76f3ffc402c42babafd639d8083cf1131fec7",
+      "bankId": "trfl",
+      "buyer": "备用-土壤肥料学",
+      "createdAt": "2026-12-08 16:21:58"
     }
   ]
 }
