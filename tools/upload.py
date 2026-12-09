@@ -121,6 +121,21 @@ def add_doc(path):
     os.makedirs(DOCS, exist_ok=True)
     dst = os.path.join(DOCS, name)
     shutil.copyfile(path, dst)
+    # 资料登记到 index.json，以「知识点」卡片和题库并列。
+    # shortcut: 同一次上传的多个资料共用一个卡片(id=zl)，最多列 5 个，超过就再传一次会新建卡片
+    idx = json.load(open(IDX, encoding="utf-8")) if os.path.exists(IDX) else {"banks": []}
+    banks = idx.get("banks", [])
+    doc = {"title": os.path.splitext(name)[0], "file": name}
+    entry = next((b for b in banks if b.get("id") == "zl" and b.get("docs")), None)
+    if entry:
+        entry["docs"] = [doc] + [d for d in entry["docs"] if d.get("file") != name][:4]
+        entry["desc"] = "知识点资料 · 可下载（%d 份）" % len(entry["docs"])
+    else:
+        banks.append({"id": "zl", "title": "植物保护学·知识点资料",
+                      "desc": "知识点资料 · 可下载（1 份）", "docs": [doc]})
+    idx["banks"] = banks
+    with open(IDX, "w", encoding="utf-8") as f:
+        json.dump(idx, f, ensure_ascii=False, indent=2)
     print("资料已复制 -> data/docs/%s (%d KB) md5 %s" % (
         name, os.path.getsize(dst) // 1024,
         hashlib.md5(open(dst, "rb").read()).hexdigest()))

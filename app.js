@@ -28,7 +28,7 @@ function normCode(c){return c.toUpperCase().replace(/[^A-Z0-9]/g,"");}
 async function tryUnlock(code,bankId){const d=await getCodes();const h=await sha256hex(normCode(code));return (d.codes||[]).some(c=>c.h===h&&c.bankId===bankId);}
 
 function showOnly(id){["screenCatalog","screenHome","screenQuiz","screenResult"].forEach(x=>$("#"+x).classList.toggle("hidden",x!==id));}
-function isCustomBank(id){return CATALOG.some(b=>b.id===id&&b.custom);}
+function isCustomBank(id){return CATALOG.some(b=>b.id===id&&b.custom&&!b.docs);}
 function isUnlocked(id){return true;}   // 全开放：不再校验兑换码
 
 async function loadCatalog(){CATALOG=[];
@@ -48,13 +48,14 @@ function renderBankSelect(){const sel=$("#bankSelect");if(CATALOG.length<=1){sel
 function setLocked(locked){const lp=$("#lockPanel");if(lp)lp.classList.toggle("hidden",!locked);}
 
 function showCatalog(){showOnly("screenCatalog");renderCatalog();}
-function renderCatalog(){const wrap=$("#catalogList");wrap.innerHTML="";if(!CATALOG.length){wrap.innerHTML='<p style="color:#889">暂无题库</p>';return;}
+function renderCatalog(){const wrap=$("#catalogList");wrap.innerHTML="";if(!CATALOG.length){wrap.innerHTML='<p style="color:#889">暂无题库</p>';}
   CATALOG.forEach(function(b){const unlocked=isUnlocked(b.id);const card=document.createElement("div");card.className="bank-card";
-    card.innerHTML='<div class="bc-head"><h3>'+escapeHtml(b.title)+'</h3></div>'+
-      '<p class="bc-desc">'+escapeHtml(b.desc||"")+'</p>'+
-      '<button class="btn main bc-btn">'+(unlocked?"开始刷题":"输入兑换码解锁")+'</button>';
-    card.querySelector(".bc-btn").onclick=function(){if(isUnlocked(b.id))enterBank(b.id);else openUnlock(b.id);};
-    wrap.appendChild(card);});}
+      if(b.docs)card.setAttribute("data-id","zl");
+      card.innerHTML='<div class="bc-head"><h3>'+escapeHtml(b.title)+'</h3>'+(b.docs?b.docs.map(function(d){return '<a class="btn main bc-btn docs-btn" style="width:auto;padding:6px 14px;color:#fff;text-decoration:none;font-size:13px" href="data/docs/'+encodeURIComponent(d.file)+'" download>📄 '+escapeHtml(d.title)+' <span style="opacity:.75;font-weight:400">下载</span></a>';}).join(""):'<span style="font-size:12px;color:#889">题库</span>')+'</div>';
+      card.innerHTML+='<p class="bc-desc">'+escapeHtml(b.desc||"")+'</p>'+
+        (b.docs?"":'<button class="btn main bc-btn">'+(unlocked?"开始刷题":"输入兑换码解锁")+'</button>');
+      if(!b.docs)card.querySelector(".bc-btn").onclick=function(){if(isUnlocked(b.id))enterBank(b.id);else openUnlock(b.id);};
+      wrap.appendChild(card);});}
 let unlockBankId=null;
 function openUnlock(id){unlockBankId=id;$("#unlockCode").value="";$("#unlockMsg").textContent="";$("#unlockOverlay").classList.remove("hidden");}
 function closeUnlock(){$("#unlockOverlay").classList.add("hidden");}
