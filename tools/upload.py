@@ -185,23 +185,23 @@ def add_bank(path, bank_id, title, source):
 def main():
     args = [normalize(a) for a in sys.argv[1:] if not a.startswith("--")]
     dry = "--dry" in sys.argv
+    rest = list(args)  # 逐个弹走的参数队列，避免"文件后面紧跟的 bankId 被当文件"
 
     if not args:
         print("把文件拖进这个窗口再回车（可多个，空格分隔的路径请加引号）：")
         line = input().strip()
-        args = [normalize(x) for x in re.findall(r'"?[^"]+"?', line) if x.strip()]
-        args = [a.strip('"') for a in args if a.strip('"')]
+        rest = [normalize(x) for x in re.findall(r'"[^"]+"|\S+', line) if x.strip()]
+        rest = [a.strip('"') for a in rest if a.strip('"')]
 
     banks_done, docs_done = [], []
-    for path in args:
+    while rest:
+        path = rest.pop(0)
         if not os.path.isfile(path):
             print("跳过（文件不存在）：", path)
             continue
         name = os.path.basename(path)
         stem = os.path.splitext(name)[0]
         ext = os.path.splitext(name)[1].lower()
-        src_part = "DOC" if ext in (".pdf", ".docx", ".pptx", ".xlsx", ".md", ".txt", ".xls",
-                                    ".doc", ".zip", ".rar", ".7z", ".png", ".jpg", ".jpeg", ".gif") else "BANK"
         is_bank = ext == ".json"
         if ext == ".docx":
             qs = parse_docx(path)
@@ -209,14 +209,8 @@ def main():
             is_bank = len(qs) >= 5
             print("[%s] 识别为%s（%d题）" % (name, "题库" if is_bank else "资料", len(qs)))
         if is_bank:
-            bank_id = next((v for k, v in enumerate(args[args.index(path) + 1:], args.index(path) + 1)
-                            if v.split(":")[0] != "DOC" and not os.path.isfile(v)), None)
-            if bank_id and bank_id.startswith("BANK:"):
-                bank_id = bank_id[5:] or None
-            title = None
-            if bank_id:
-                rest = args[args.index(path) + 2:]
-                title = next((v for v in rest if v.split(":")[0] not in ("DOC", "BANK") and not os.path.isfile(v)), None)
+            bank_id = rest.pop(0) if rest and not os.path.isfile(rest[0]) else None
+            title = rest.pop(0) if rest and not os.path.isfile(rest[0]) else None
             bank_id = bank_id or re.sub(r"\W", "", stem)[:12]
             title = title or stem
             if "--noask" in sys.argv:  # 无人值守模式（测试/脚本调用）
