@@ -20,13 +20,6 @@
       "desc": "土壤肥料学筛选重点 · 314 题",
       "price": 990,
       "file": "trfl.json"
-    },
-    {
-      "id": "zzz_test",
-      "title": "测试题库",
-      "desc": "105 题",
-      "price": 990,
-      "file": "zzz_test.json"
     }
   ]
 }
