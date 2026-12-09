@@ -33,7 +33,7 @@ function isUnlocked(id){return true;}   // 全开放：不再校验兑换码
 
 async function loadCatalog(){CATALOG=[];
   try{const idx=await (await fetch("data/banks/index.json",{cache:"no-store"})).json();
-    (idx.banks||[]).forEach(b=>CATALOG.push({id:b.id,title:b.title,desc:b.desc,price:b.price,file:b.file}));}catch(e){}
+    (idx.banks||[]).forEach(b=>CATALOG.push({id:b.id,title:b.title,desc:b.desc,price:b.price,file:b.file,docs:b.docs}));}catch(e){}
   DB.custom.forEach(cb=>CATALOG.push({id:cb.id,title:cb.title,questions:cb.questions,custom:true,desc:"自定义导入"}));}
 
 async function enterBank(id){const meta=CATALOG.find(b=>b.id===id);if(!meta){toast("题库不存在");return;}
