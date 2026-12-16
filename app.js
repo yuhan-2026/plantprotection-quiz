@@ -164,7 +164,11 @@ function renderActions(){const q=S.list[S.idx],graded=!!S.status[S.idx],act=$("#
     if(!graded){if(!S.showAnswer){mk("显示答案","main",()=>{S.showAnswer=true;renderQ();});}else{mk("答对了","ghost",()=>selfGrade(true));mk("答错了","ghost",()=>selfGrade(false));}}
     else{if(S.idx>0)mk("上一题","ghost",prev);if(S.idx<S.list.length-1)mk("下一题","next",next);else mk("完成","main",goHome);}
     return;}
-  if(!graded){if(q.type==="multiple")mk("确认作答","main",gradeCurrent);else{const t=document.createElement("div");t.style.cssText="color:#889;font-size:13px";t.textContent="点选项作答";act.appendChild(t);}}
+  if(!graded){ // 未作答也能滑走：多选题的"确认作答"保留，翻页按钮一起给
+    if(S.idx>0)mk("上一题","ghost",prev);
+    if(S.idx<S.list.length-1)mk("下一题","next",next);
+    if(q.type==="multiple")mk("确认作答","main",gradeCurrent);
+    else if(!act.children.length){const t=document.createElement("div");t.style.cssText="color:#889;font-size:13px";t.textContent="点选项作答";act.appendChild(t);}}
   else{if(S.idx>0)mk("上一题","ghost",prev);if(S.idx<S.list.length-1)mk("下一题","next",next);else mk("完成","main",goHome);}}
 
 function openCard(){renderCard();$("#cardOverlay").classList.remove("hidden");}
