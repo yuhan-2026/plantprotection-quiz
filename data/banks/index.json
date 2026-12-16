@@ -22,17 +22,6 @@
    "file": "trfl.json"
   },
   {
-   "id": "zl01",
-   "title": "植物保护学·病理学重点问题答案",
-   "desc": "病理学重点问题答案总结（紧凑版）· Word 可下载",
-   "docs": [
-    {
-     "title": "植物保护学-病理学重点问题答案总结（紧凑版）",
-     "file": "植物保护学-病理学重点问题答案总结_紧凑版.docx"
-    }
-   ]
-  },
-  {
    "id": "xinsixiang",
    "title": "新思想",
    "desc": "第一至第十六讲 · 399 题",
@@ -40,5 +29,5 @@
    "file": "xinsixiang.json"
   }
  ],
- "banksVersion": 4
+ "banksVersion": 5
 }
