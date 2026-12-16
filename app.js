@@ -15,6 +15,14 @@ function bs(id){if(!DB.banks[id])DB.banks[id]={results:{},wrong:[],fav:[],notes:
   b.results=b.results||{};b.wrong=b.wrong||[];b.fav=b.fav||[];b.notes=b.notes||{};b.lastPos=b.lastPos||{};return b;}
 
 let CATALOG=[], B=null, S=null, CODES=null, timerId=null;
+// 题库缓存：进 App 先从 localStorage 秒开，后台再静默取新版
+const LS_BANK="quizstore_bank_v1";
+function bankCacheGet(){try{return JSON.parse(localStorage.getItem(LS_BANK)||"null");}catch(e){return null;}}
+function bankCachePut(bankId,data){try{localStorage.setItem(LS_BANK,JSON.stringify({bankId,data,at:Date.now()}));}catch(e){}}
+async function fetchFresh(bankId,file,title){try{const r=await fetch("data/banks/"+file+"?t="+Date.now());
+  if(!r.ok)return null;const data=await r.json();data.title=data.title||title;bankCachePut(bankId,data);
+  if(B&&B.bankId===bankId)B={bankId,title:data.title,questions:data.questions||[]};
+  return data;}catch(e){return null;}}
 
 function escapeHtml(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function toast(msg){let t=document.getElementById("toast");if(!t){t=document.createElement("div");t.id="toast";document.body.appendChild(t);}
@@ -32,13 +40,16 @@ function isCustomBank(id){return CATALOG.some(b=>b.id===id&&b.custom&&!b.docs);}
 function isUnlocked(id){return true;}   // 全开放：不再校验兑换码
 
 async function loadCatalog(){CATALOG=[];
-  try{const idx=await (await fetch("data/banks/index.json",{cache:"no-store"})).json();
+  try{const idx=await (await fetch("data/banks/index.json?t="+Date.now())).json();
     (idx.banks||[]).forEach(b=>CATALOG.push({id:b.id,title:b.title,desc:b.desc,price:b.price,file:b.file,docs:b.docs}));}catch(e){}
   DB.custom.forEach(cb=>CATALOG.push({id:cb.id,title:cb.title,questions:cb.questions,custom:true,desc:"自定义导入"}));}
 
 async function enterBank(id){const meta=CATALOG.find(b=>b.id===id);if(!meta){toast("题库不存在");return;}
-  let data;if(meta.custom){data={title:meta.title,questions:meta.questions};}
-  else{data=await (await fetch("data/banks/"+meta.file,{cache:"no-store"})).json();}
+  let data;
+  if(meta.custom){data={title:meta.title,questions:meta.questions};}
+  else{const c=bankCacheGet();
+    if(c&&c.bankId===id){data=c.data;fetchFresh(id,meta.file,meta.title);}  // 先用缓存秒开，后台静默更新
+    else{data=await fetchFresh(id,meta.file,meta.title);if(!data){toast("题库加载失败，请检查网络后重试");return;}}}
   B={bankId:id,title:data.title||meta.title,questions:data.questions||[]};
   renderHome();}
 
@@ -113,7 +124,7 @@ function renderQ(){const q=S.list[S.idx],st=bs(S.bankId);
   }else if(graded){const ok=graded==="right";an.classList.remove("hidden");
     an.innerHTML='<div class="res '+(ok?"good":"bad")+'">'+(ok?"✓ 回答正确":"✗ 回答错误")+"　正确答案："+answerText(q)+"</div>"+(q.analysis?escapeHtml(q.analysis):"");
   }else if(S.mode==="recite"){an.classList.remove("hidden");an.innerHTML='<div class="res">正确答案：'+answerText(q)+"</div>"+(q.analysis?escapeHtml(q.analysis):"");}
-  $("#noteBox").value=st.notes[q.id]||"";
+  $("#qBody").style.animation="none";$("#qBody").offsetHeight;$("#qBody").style.animation="qIn .12s ease-out";
   renderActions();}
 
 function renderOptions(q){const wrap=$("#options");wrap.innerHTML="";const graded=S.status[S.idx];
@@ -212,6 +223,15 @@ function importBank(file){const rd=new FileReader();rd.onload=()=>{try{const d=J
   catch(e){toast("导入失败："+e.message);}};rd.readAsText(file,"utf-8");}
 
 function bind(){
+  // 左滑下一题 / 右滑上一题：复用按钮的翻页逻辑，只在题目区生效
+  (function(){let x0=null,y0=null;const sec=$("#screenQuiz"),body=$("#qBody");
+    sec.addEventListener("touchstart",e=>{if(e.touches.length!==1||!body.contains(e.target))return;
+      if(e.target.closest("#noteBox"))return;x0=e.touches[0].clientX;y0=e.touches[0].clientY;},{passive:true});
+    sec.addEventListener("touchend",e=>{if(x0==null)return;const t=e.changedTouches[0],dx=t.clientX-x0,dy=t.clientY-y0;
+      x0=null;if(Math.abs(dx)<60||Math.abs(dy)>Math.abs(dx)*1.2)return;
+      const b=[...$("#quizActions").querySelectorAll("button")].find(b=>b.textContent===(dx<0?"下一题":"上一题"));
+      b&&b.click();},{passive:true});})();
+
   $("#btnToCatalog").onclick=showCatalog;
   $("#closeUnlock").onclick=closeUnlock;
   $("#unlockConfirm").onclick=doUnlockConfirm;
