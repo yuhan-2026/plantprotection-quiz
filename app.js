@@ -15,6 +15,35 @@ function bs(id){if(!DB.banks[id])DB.banks[id]={results:{},wrong:[],fav:[],notes:
   b.results=b.results||{};b.wrong=b.wrong||[];b.fav=b.fav||[];b.notes=b.notes||{};b.lastPos=b.lastPos||{};return b;}
 
 let CATALOG=[], B=null, S=null, CODES=null, timerId=null;
+// 题库版本弹窗：管理员每次上传题库把 index.json 的 banksVersion +1，用户这边就会提示更新
+const LS_BANKVER="quizstore_bankver";
+function checkBanksUpdate(remoteVer){
+  if(remoteVer==null)return;
+  const local=+(localStorage.getItem(LS_BANKVER)||0);
+  if(local===0){localStorage.setItem(LS_BANKVER,String(remoteVer));return;}  // 首次装不弹
+  if(remoteVer>local)showUpdateBar(remoteVer);
+}
+function showUpdateBar(ver){
+  if(document.getElementById("updateBar"))return;
+  const bar=document.createElement("div");bar.id="updateBar";
+  const dark=document.body.classList.contains("dark");
+  bar.style.cssText="position:fixed;left:12px;right:12px;bottom:16px;z-index:98;background:"+(dark?"#1e2528":"#fff")+
+    ";border:1px solid #1f6f43;border-radius:14px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.15);display:flex;align-items:center;gap:10px;font-size:14px";
+  bar.innerHTML='<span style="flex:1;color:'+(dark?"#dfe6e1":"#1b2a20")+'">📚 题库有新版本，点击更新</span>'+
+    '<button id="updGo" class="btn main" style="min-width:auto;padding:8px 16px;font-size:14px">更新</button>'+
+    '<button id="updNo" class="btn ghost" style="min-width:auto;padding:8px 12px;font-size:14px">稍后</button>';
+  document.body.appendChild(bar);
+  const close=()=>bar.remove();
+  bar.querySelector("#updNo").onclick=()=>{localStorage.setItem(LS_BANKVER,String(ver));close();};  // 稍后=这次不催了
+  bar.querySelector("#updGo").onclick=async()=>{
+    bar.remove();toast("正在更新题库…");
+    localStorage.removeItem(LS_BANK);                     // 清缓存，下次进题库强制拉新版
+    await loadCatalog();
+    localStorage.setItem(LS_BANKVER,String(ver));
+    toast("题库已更新到 v"+ver);
+  };
+}
+
 // 题库缓存：进 App 先从 localStorage 秒开，后台再静默取新版
 const LS_BANK="quizstore_bank_v1";
 function bankCacheGet(){try{return JSON.parse(localStorage.getItem(LS_BANK)||"null");}catch(e){return null;}}
@@ -48,7 +77,8 @@ function isUnlocked(id){return true;}   // 全开放：不再校验兑换码
 
 async function loadCatalog(){CATALOG=[];
   try{const idx=await (await fetch("data/banks/index.json?t="+Date.now())).json();
-    (idx.banks||[]).forEach(b=>CATALOG.push({id:b.id,title:b.title,desc:b.desc,price:b.price,file:b.file,docs:b.docs}));}catch(e){}
+    (idx.banks||[]).forEach(b=>CATALOG.push({id:b.id,title:b.title,desc:b.desc,price:b.price,file:b.file,docs:b.docs}));
+    checkBanksUpdate(idx.banksVersion);}catch(e){}
   DB.custom.forEach(cb=>CATALOG.push({id:cb.id,title:cb.title,questions:cb.questions,custom:true,desc:"自定义导入"}));}
 
 async function enterBank(id){const meta=CATALOG.find(b=>b.id===id);if(!meta){toast("题库不存在");return;}
