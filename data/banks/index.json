@@ -31,7 +31,14 @@
           "file": "植物保护学-病理学重点问题答案总结_紧凑版.docx"
         }
       ]
+    },
+    {
+      "id": "xinsixiang",
+      "title": "新思想",
+      "desc": "第一至第六讲 · 150 题",
+      "price": 990,
+      "file": "xinsixiang.json"
     }
   ],
-  "banksVersion": 1
+  "banksVersion": 2
 }
