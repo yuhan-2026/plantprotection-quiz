@@ -35,7 +35,14 @@ async function sha256hex(s){const buf=await crypto.subtle.digest("SHA-256",new T
 function normCode(c){return c.toUpperCase().replace(/[^A-Z0-9]/g,"");}
 async function tryUnlock(code,bankId){const d=await getCodes();const h=await sha256hex(normCode(code));return (d.codes||[]).some(c=>c.h===h&&c.bankId===bankId);}
 
-function showOnly(id){["screenCatalog","screenHome","screenQuiz","screenResult"].forEach(x=>$("#"+x).classList.toggle("hidden",x!==id));}
+function showOnly(id){["screenCatalog","screenHome","screenQuiz","screenResult"].forEach(x=>$("#"+x).classList.toggle("hidden",x!==id));window.CURRENT_SCREEN=id;}
+// App 壳的返回键调用：能退一屏就退并返回 true，退不了了返回 false 让安卓自己关 App
+window.appBack=function(){const cur=window.CURRENT_SCREEN;
+  if(cur==="screenQuiz"){goHome();return true;}
+  if(cur==="screenHome"){showCatalog();return true;}
+  if(cur==="screenResult"){goHome();return true;}
+  if(document.querySelector(".overlay:not(.hidden)")){document.querySelectorAll(".overlay").forEach(o=>o.classList.add("hidden"));return true;}
+  return false;};
 function isCustomBank(id){return CATALOG.some(b=>b.id===id&&b.custom&&!b.docs);}
 function isUnlocked(id){return true;}   // 全开放：不再校验兑换码
 
@@ -156,20 +163,18 @@ function updateResult(q,ok){const st=bs(S.bankId);st.results[q.id]=ok?"right":"w
   st.lastPos[S.mode]=S.idx;saveDB();}
 
 function renderActions(){const q=S.list[S.idx],graded=!!S.status[S.idx],act=$("#quizActions");act.innerHTML="";
-  const prev=()=>{S.idx--;renderQ();},next=()=>{S.idx++;renderQ();};
+  // 翻页统一走左右滑动，不再放上一题/下一题按钮
   const mk=(label,cls,fn)=>{const b=document.createElement("button");b.className="btn "+cls;b.textContent=label;b.onclick=fn;act.appendChild(b);};
-  if(S.mode==="recite"){if(S.idx>0)mk("上一题","ghost",prev);if(S.idx<S.list.length-1)mk("下一题","next",next);return;}
-  if(S.mode==="exam"){if(S.idx>0)mk("上一题","ghost",prev);if(S.idx<S.list.length-1)mk("下一题","next",next);mk("答题卡","ghost",openCard);mk("交卷","main",()=>submitExam(false));return;}
+  if(S.mode==="recite"){return;}
+  if(S.mode==="exam"){mk("答题卡","ghost",openCard);mk("交卷","main",()=>submitExam(false));return;}
   if(q.type==="fill"){
     if(!graded){if(!S.showAnswer){mk("显示答案","main",()=>{S.showAnswer=true;renderQ();});}else{mk("答对了","ghost",()=>selfGrade(true));mk("答错了","ghost",()=>selfGrade(false));}}
-    else{if(S.idx>0)mk("上一题","ghost",prev);if(S.idx<S.list.length-1)mk("下一题","next",next);else mk("完成","main",goHome);}
+    else{if(S.idx===S.list.length-1)mk("完成","main",goHome);}
     return;}
-  if(!graded){ // 未作答也能滑走：多选题的"确认作答"保留，翻页按钮一起给
-    if(S.idx>0)mk("上一题","ghost",prev);
-    if(S.idx<S.list.length-1)mk("下一题","next",next);
+  if(!graded){
     if(q.type==="multiple")mk("确认作答","main",gradeCurrent);
-    else if(!act.children.length){const t=document.createElement("div");t.style.cssText="color:#889;font-size:13px";t.textContent="点选项作答";act.appendChild(t);}}
-  else{if(S.idx>0)mk("上一题","ghost",prev);if(S.idx<S.list.length-1)mk("下一题","next",next);else mk("完成","main",goHome);}}
+    else if(!act.children.length){const t=document.createElement("div");t.style.cssText="color:#889;font-size:13px";t.textContent="点选项作答，左右滑动切题";act.appendChild(t);}}
+  else{if(S.idx===S.list.length-1)mk("完成","main",goHome);}}
 
 function openCard(){renderCard();$("#cardOverlay").classList.remove("hidden");}
 function closeCard(){$("#cardOverlay").classList.add("hidden");}
@@ -227,14 +232,15 @@ function importBank(file){const rd=new FileReader();rd.onload=()=>{try{const d=J
   catch(e){toast("导入失败："+e.message);}};rd.readAsText(file,"utf-8");}
 
 function bind(){
-  // 左滑下一题 / 右滑上一题：复用按钮的翻页逻辑，只在题目区生效
+  // 左滑下一题 / 右滑上一题：唯一翻页方式，未作答也能滑过（不计入错题本）
   (function(){let x0=null,y0=null;const sec=$("#screenQuiz"),body=$("#qBody");
     sec.addEventListener("touchstart",e=>{if(e.touches.length!==1||!body.contains(e.target))return;
       if(e.target.closest("#noteBox"))return;x0=e.touches[0].clientX;y0=e.touches[0].clientY;},{passive:true});
     sec.addEventListener("touchend",e=>{if(x0==null)return;const t=e.changedTouches[0],dx=t.clientX-x0,dy=t.clientY-y0;
-      x0=null;if(Math.abs(dx)<60||Math.abs(dy)>Math.abs(dx)*1.2)return;
-      const b=[...$("#quizActions").querySelectorAll("button")].find(b=>b.textContent===(dx<0?"下一题":"上一题"));
-      b&&b.click();},{passive:true});})();
+      x0=null;if(Math.abs(dx)<60||Math.abs(dy)>Math.abs(dx)*1.2||!S)return;
+      // 只移动指针，不写 results/wrong，滑过去的题就当没做过
+      if(dx<0){if(S.idx<S.list.length-1){S.idx++;S.showAnswer=false;renderQ();}}
+      else{if(S.idx>0){S.idx--;S.showAnswer=false;renderQ();}}},{passive:true});})();
 
   $("#btnToCatalog").onclick=showCatalog;
   $("#closeUnlock").onclick=closeUnlock;
