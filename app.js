@@ -11,8 +11,8 @@ function loadDB(){try{const d=JSON.parse(localStorage.getItem(LS_DATA)||"null");
 function saveDB(){localStorage.setItem(LS_DATA,JSON.stringify(DB));}
 function unlockedMap(){try{return JSON.parse(localStorage.getItem(LS_UNLOCK)||"{}");}catch(e){return {};}}
 function setUnlocked(id){const m=unlockedMap();m[id]=true;localStorage.setItem(LS_UNLOCK,JSON.stringify(m));}
-function bs(id){if(!DB.banks[id])DB.banks[id]={results:{},wrong:[],fav:[],notes:{},lastPos:{}};const b=DB.banks[id];
-  b.results=b.results||{};b.wrong=b.wrong||[];b.fav=b.fav||[];b.notes=b.notes||{};b.lastPos=b.lastPos||{};return b;}
+function bs(id){if(!DB.banks[id])DB.banks[id]={results:{},wrong:[],fav:[],notes:{},lastPos:{},doneAt:{},wrongCnt:{}};const b=DB.banks[id];
+  b.results=b.results||{};b.wrong=b.wrong||[];b.fav=b.fav||[];b.notes=b.notes||{};b.lastPos=b.lastPos||{};b.doneAt=b.doneAt||{};b.wrongCnt=b.wrongCnt||{};return b;}
 
 let CATALOG=[], B=null, S=null, CODES=null, timerId=null;
 // 题库版本弹窗：管理员每次上传题库把 index.json 的 banksVersion +1，用户这边就会提示更新
@@ -117,18 +117,45 @@ function populateSourceFilter(){const sel=$("#filterSource");const cur=sel.value
   sel.innerHTML='<option value="">全部</option>'+srcs.map(function(x){return '<option value="'+escapeHtml(x)+'">'+escapeHtml(x)+'</option>';}).join("");
   sel.value=(cur&&srcs.indexOf(cur)>=0)?cur:"";}
 function renderHome(){if(!B||!isUnlocked(B.bankId)){showCatalog();return;}showOnly("screenHome");
-  $("#homeTitle").textContent=B.title;renderBankSelect();populateSourceFilter();renderStats();}
+  $("#homeTitle").textContent=B.title;renderBankSelect();populateSourceFilter();renderChapterBox();renderResume();renderStats();}
+
+function parseChapter(stem){const m=/^\s*第\s*([0-9一二三四五六七八九十百]+)\s*讲/.exec(stem||"");return m?m[1]:"";}
+function chapterList(){const seen=[];B.questions.forEach(q=>{const c=parseChapter(q.stem);if(c&&seen.indexOf(c)<0)seen.push(c);});
+  // 讲数全是数字就按数值排；中文章节名保留出现顺序
+  return seen.length?(seen.every(c=>/^[0-9]+$/.test(c))?seen.sort((a,b)=>a-b):seen):["农业昆虫学","植物病理"];}   // 没写"第N讲"的题库退回按来源分
+function matchChapter(q){if(!matchFilter(q))return false;const c=$("#chapterBox .chip.on");if(!c||c.dataset.c==="")return true;
+  return parseChapter(q.stem)?parseChapter(q.stem)===c.dataset.c:q.source===c.dataset.c;}
+
+function renderChapterBox(){const box=$("#chapterBox");const cur=$(".chapter-box .chip.on");const keep=cur?cur.dataset.c:"";
+  box.innerHTML='<button class="chip" data-c="">全部</button>'+chapterList().map(c=>{
+    const n=B.questions.filter(q=>parseChapter(q.stem)?parseChapter(q.stem)===c:q.source===c).length;
+    return '<button class="chip" data-c="'+escapeHtml(c)+'">'+escapeHtml(/^[0-9]+$/.test(c)?"第"+c+"讲":c)+'<small>'+n+'</small></button>';}).join("");
+  Array.from(box.querySelectorAll(".chip")).forEach(b=>b.onclick=()=>{
+    box.querySelectorAll(".chip").forEach(x=>x.classList.remove("on"));b.classList.add("on");});
+  const hit=box.querySelector('.chip[data-c="'+keep+'"]');(hit||box.firstChild).classList.add("on");}
+
+function renderResume(){const st=bs(B.bankId);const box=$("#homeResume");const seq=[];
+  (B.questions||[]).forEach((q,i)=>{if(st.results[q.id])seq.push(i);});
+  if(!seq.length){box.classList.add("hidden");return;}
+  const last=B.questions[seq[seq.length-1]];
+  box.classList.remove("hidden");
+  $("#homeResumeTxt").textContent="上次做到第 "+(seq[seq.length-1]+1)+" 题："+(last.stem||"").slice(0,18)+"…";
+  $("#btnResume").onclick=()=>{const base=B.questions.filter(matchFilter);
+    S={bankId:B.bankId,list:base,idx:0,mode:"sequence",picked:new Array(base.length).fill(null),status:new Array(base.length).fill(null),showAnswer:false,exam:null};
+    const i=base.findIndex(q=>q.id===last.id);if(i>=0)S.idx=i;
+    showOnly("screenQuiz");renderQ();};}
 
 function renderStats(){const st=bs(B.bankId);let answered=0,right=0;
   B.questions.forEach(q=>{const r=st.results[q.id];if(r){answered++;if(r==="right")right++;}});
   const acc=answered?Math.round(right/answered*100):0;
-  $("#homeStats").innerHTML="<div><b>"+B.questions.length+"</b>总题</div><div><b>"+answered+"</b>已做</div><div><b>"+acc+"%</b>正确率</div><div><b>"+st.wrong.length+"</b>错题</div><div><b>"+st.fav.length+"</b>收藏</div>";}
+  const wb=st.wrong.length>0?'<div><b style="color:#d9534f">'+st.wrong.length+'</b>错题</div>':'<div><b>0</b>错题</div>';
+  $("#homeStats").innerHTML="<div><b>"+B.questions.length+"</b>总题</div><div><b>"+answered+"</b>已做</div><div><b>"+acc+"%</b>正确率</div>"+wb+"<div><b>"+st.fav.length+"</b>收藏</div>";}
 
 function matchFilter(q){const ft=$("#filterType").value,fs=$("#filterSource").value;
   if(ft&&q.type!==ft)return false;if(fs&&q.source!==fs)return false;return true;}
 
 function startMode(mode){const id=B.bankId,st=bs(id);
-  let base=B.questions.filter(matchFilter);
+  let base=B.questions.filter(matchChapter);
   if(mode==="wrong"){base=base.filter(q=>st.wrong.includes(q.id));if(!base.length){toast("错题本是空的，先去刷题吧~");return;}}
   if(mode==="fav"){base=base.filter(q=>st.fav.includes(q.id));if(!base.length){toast("还没有收藏题目，刷题时点右上角★收藏");return;}}
   if(mode==="random"){base=shuffle(base.slice());}
@@ -188,12 +215,13 @@ function gradeCurrent(){const q=S.list[S.idx],pick=(S.picked[S.idx]||[]).slice()
   const ok=pick===ans&&pick!=="";S.status[S.idx]=ok?"right":"wrong";updateResult(q,ok);renderQ();}
 function selfGrade(ok){const q=S.list[S.idx];S.status[S.idx]=ok?"right":"wrong";updateResult(q,ok);renderQ();}
 function updateResult(q,ok){const st=bs(S.bankId);st.results[q.id]=ok?"right":"wrong";
+  st.doneAt[q.id]=Date.now();                       // 报告要按天统计
   const idx=st.wrong.indexOf(q.id);
-  if(ok){if(idx>=0)st.wrong.splice(idx,1);}
-  else{if(idx<0)st.wrong.push(q.id);}
+  if(ok){if(idx>=0)st.wrong.splice(idx,1);delete st.wrongCnt[q.id];}   // 答对就清计数，只看"还在错"的
+  else{if(idx<0)st.wrong.push(q.id);st.wrongCnt[q.id]=(st.wrongCnt[q.id]||0)+1;}
   st.lastPos[S.mode]=S.idx;saveDB();}
 
-function renderActions(){const q=S.list[S.idx],graded=!!S.status[S.idx],act=$("#quizActions");act.innerHTML="";
+function renderActions(){const q=S.list[S.idx],st=bs(S.bankId),graded=!!S.status[S.idx],act=$("#quizActions");act.innerHTML="";
   // 翻页统一走左右滑动，不再放上一题/下一题按钮
   const mk=(label,cls,fn)=>{const b=document.createElement("button");b.className="btn "+cls;b.textContent=label;b.onclick=fn;act.appendChild(b);};
   if(S.mode==="recite"){return;}
@@ -205,7 +233,11 @@ function renderActions(){const q=S.list[S.idx],graded=!!S.status[S.idx],act=$("#
   if(!graded){
     if(q.type==="multiple")mk("确认作答","main",gradeCurrent);
     else if(!act.children.length){const t=document.createElement("div");t.style.cssText="color:#889;font-size:13px";t.textContent="点选项作答，左右滑动切题";act.appendChild(t);}}
-  else{if(S.idx===S.list.length-1)mk("完成","main",goHome);}}
+  else{const wc=st.wrongCnt&&st.wrongCnt[q.id]||1;
+    const tip=document.createElement("div");tip.style.cssText="color:"+(graded==="wrong"?"#d9534f":"#889")+";font-size:13px;flex:1";
+    tip.textContent=graded==="wrong"?(wc>1?"已错 "+wc+" 次":"错题已记录"):"";
+    act.appendChild(tip);
+    if(S.idx===S.list.length-1)mk("完成","main",goHome);}}
 
 function openCard(){renderCard();$("#cardOverlay").classList.remove("hidden");}
 function closeCard(){$("#cardOverlay").classList.add("hidden");}
@@ -248,12 +280,29 @@ function applySettings(){document.body.classList.toggle("dark",!!DB.settings.dar
 
 function exportWrong(){const st=bs(B.bankId);const qs=B.questions.filter(q=>st.wrong.includes(q.id));
   if(!qs.length){toast("错题本是空的");return;}
-  let txt="植物保护学 · 错题本（共"+qs.length+"题）\n\n";
-  qs.forEach((q,n)=>{txt+=(n+1)+". ["+(TYPE_NAME[q.type]||"")+"] "+q.stem+"\n";
+  // 再错 2 次以上的排最前，同一错次内按章节顺序
+  qs.sort((a,b)=>(st.wrongCnt[b.id]||1)-(st.wrongCnt[a.id]||1));
+  const title="刷题报告 · "+B.title+"\n生成时间："+new Date().toLocaleString("zh-CN")+"\n";
+  let txt=title+"\n【总览】总题 "+B.questions.length+"　已做 "+answeredCount()+"　正确率 "+accRate()+"%\n\n";
+  const ch=chapterStats();if(ch.length){txt+="【章节正确率】\n";
+    ch.forEach(c=>{txt+="  "+c.name+"："+c.acc+"%（已做 "+c.done+"/"+c.total+"）\n";});txt+="\n";}
+  if(st.wrong.length){const top=qs.filter(q=>(st.wrongCnt[q.id]||1)>=2);
+    if(top.length){txt+="【重点：错了 2 次以上的题】\n";top.forEach((q,n)=>{txt+="  "+(n+1)+". "+q.stem.slice(0,40)+"（错 "+(st.wrongCnt[q.id])+" 次）\n";});txt+="\n";}}
+  txt+="【当前错题，共"+qs.length+"题】\n\n";
+  qs.forEach((q,n)=>{txt+=(n+1)+". ["+(TYPE_NAME[q.type]||"")+"]"+(st.wrongCnt[q.id]>1?"（错"+st.wrongCnt[q.id]+"次）":"")+" "+q.stem+"\n";
     if(q.options)q.options.forEach((o,i)=>{txt+="   "+String.fromCharCode(65+i)+". "+o+"\n";});
-    txt+="   答案："+answerText(q)+"\n\n";});
+    txt+="   答案："+answerText(q)+"\n";if(st.notes[q.id])txt+="   我的笔记："+st.notes[q.id]+"\n";txt+="\n";});
   const blob=new Blob([txt],{type:"text/plain;charset=utf-8"});const a=document.createElement("a");
-  a.href=URL.createObjectURL(blob);a.download="错题本.txt";a.click();}
+  a.href=URL.createObjectURL(blob);a.download="刷题报告.txt";a.click();}
+
+function answeredCount(){const st=bs(B.bankId);return B.questions.filter(q=>st.results[q.id]).length;}
+function accRate(){const st=bs(B.bankId);let a=0,r=0;
+  B.questions.forEach(q=>{if(st.results[q.id]){a++;if(st.results[q.id]==="right")r++;}});
+  return a?Math.round(r/a*100):0;}
+function chapterStats(){const st=bs(B.bankId);return chapterList().map(c=>{
+  const qs=B.questions.filter(q=>parseChapter(q.stem)?parseChapter(q.stem)===c:q.source===c);
+  let a=0,r=0;qs.forEach(q=>{if(st.results[q.id]){a++;if(st.results[q.id]==="right")r++;}});
+  return {name:/^[0-9]+$/.test(c)?"第"+c+"讲":c,total:qs.length,done:a,acc:a?Math.round(r/a*100):0};});}
 
 function importBank(file){const rd=new FileReader();rd.onload=()=>{try{const d=JSON.parse(rd.result);
     if(!d.questions||!Array.isArray(d.questions))throw new Error("缺少 questions 数组");
