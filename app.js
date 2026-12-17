@@ -17,6 +17,8 @@ function bs(id){if(!DB.banks[id])DB.banks[id]={results:{},wrong:[],fav:[],notes:
 let CATALOG=[], B=null, S=null, CODES=null, timerId=null;
 // 题库版本弹窗：管理员每次上传题库把 index.json 的 banksVersion +1，用户这边就会提示更新
 const LS_BANKVER="quizstore_bankver";
+// 题库缓存：进 App 先从 localStorage 秒开，后台再静默取新版
+const LS_BANK="quizstore_bank_v1";
 function checkBanksUpdate(remoteVer){
   if(remoteVer==null)return;
   const local=+(localStorage.getItem(LS_BANKVER)||0);
@@ -45,7 +47,6 @@ function showUpdateBar(ver){
 }
 
 // 题库缓存：进 App 先从 localStorage 秒开，后台再静默取新版
-const LS_BANK="quizstore_bank_v1";
 function bankCacheGet(){try{return JSON.parse(localStorage.getItem(LS_BANK)||"null");}catch(e){return null;}}
 function bankCachePut(bankId,data){try{localStorage.setItem(LS_BANK,JSON.stringify({bankId,data,at:Date.now()}));}catch(e){}}
 async function fetchFresh(bankId,file,title){try{const r=await fetch("data/banks/"+file+"?t="+Date.now());
