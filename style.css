@@ -103,3 +103,13 @@ body.dark .bank-card{background:#1e2528;border-color:#2a3033;color:#dfe6e1}
 /* 换题时只淡入题目区，不给 879 条的答题卡做动画 */
 @keyframes qIn{from{opacity:.35;transform:translateX(6px)}to{opacity:1;transform:none}}
 #qBody{will-change:opacity}
+/* 续做条 + 章节跳转 */
+.resume-bar{display:flex;align-items:center;gap:10px;background:#eef7f1;border:1px solid #cfe0d4;border-radius:12px;padding:10px 12px;margin:14px 0 0;font-size:13px;color:#2f4a3a}
+body.dark .resume-bar{background:#1e2528;border-color:#2a3033;color:#dfe6e1}
+.resume-bar span{flex:1}
+.rbtn{border:none;background:#1f6f43;color:#fff;border-radius:9px;padding:7px 16px;font-size:13px;cursor:pointer}
+.chapter-box{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.chip{border:1px solid #dfe6e1;background:#fff;border-radius:999px;padding:7px 14px;font-size:13px;cursor:pointer;color:#2f4a3a}
+body.dark .chip{background:#1e2528;border-color:#2a3033;color:#dfe6e1}
+.chip.on{background:#1f6f43;border-color:#1f6f43;color:#fff}
+.chip small{opacity:.7;margin-left:4px}
