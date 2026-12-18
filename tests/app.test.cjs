@@ -1,0 +1,60 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const fs=require("node:fs");
+const vm=require("node:vm");
+const path=require("node:path");
+const ROOT=path.resolve(__dirname,"..");
+const APP=fs.readFileSync(path.join(ROOT,"app.js"),"utf8").replace(/document\.addEventListener\("DOMContentLoaded",init\);?\s*$/,"");
+function bank(file){return JSON.parse(fs.readFileSync(path.join(ROOT,"data","banks",file),"utf8"));}
+function makeRuntime(){
+ const store={};const elements=new Map();const label={classList:{toggle(){}}};
+ function el(tag="div",id=""){return {tagName:String(tag).toUpperCase(),id,value:"",textContent:"",innerHTML:"",checked:false,children:[],style:{},dataset:{},lastChild:null,offsetHeight:0,classList:{add(){},remove(){},toggle(){},contains(){return false}},firstChild:{classList:{add(){}}},addEventListener(){},appendChild(x){this.children.push(x)},insertBefore(){},remove(){},querySelector(){return null},querySelectorAll(){return[]},setAttribute(){},closest(){return label}}}
+ for(const id of ["screenCatalog","screenHome","screenQuiz","screenResult","filterType","filterSource","qBody","chapterBox","homeTitle","homeStats","homeResume","border","searchInput","searchResults","stem","options","analysis","quizActions","qProgress","qScore","examTimer","btnFav","noteBox","resultRate","resultText","resultComment","settingsOverlay","darkToggle","fontRange","autoNextToggle","bankSelect","catalogList","btnResume","homeResumeTxt","cardGrid","btnSubmitExam","lockPanel"])elements.set(id,el("div",id));
+ const document={body:{classList:{toggle(){},contains(){return false}},appendChild(){}},documentElement:{style:{setProperty(){}}},addEventListener(){},getElementById:id=>elements.get(id)||null,querySelector(sel){if(sel.startsWith("#"))return elements.get(sel.slice(1))||null;return null},querySelectorAll(){return[]},createElement:t=>el(t)};
+ const ctx={console,setTimeout,clearTimeout,setInterval,clearInterval,fetch:async(url)=>{const p=String(url).split("?")[0];const asset=p.match(/data\/banks\/([^/]+)$/);if(asset)return {ok:true,json:async()=>bank(asset[1])};return {ok:false}},window:{},document,localStorage:{getItem:k=>Object.prototype.hasOwnProperty.call(store,k)?store[k]:null,setItem:(k,v)=>store[k]=String(v),removeItem:k=>delete store[k]},crypto:{subtle:{digest:async()=>new ArrayBuffer(32)}},TextEncoder,Uint8Array,Blob:function(){},URL:{createObjectURL:()=>"blob:test"},FileReader:function(){},File:function(){},Array,Set,Map,Date,Math,JSON,String,Number,Object};
+ ctx.globalThis=ctx;vm.createContext(ctx);vm.runInContext(APP,ctx);return {ctx,store,elements};
+}
+function ev(rt,code){return vm.runInContext(code,rt.ctx)}
+test("catalogue retry refreshes the visible list",async()=>{
+ const rt=makeRuntime();let attempts=0;
+ rt.ctx.fetch=async(url)=>{const p=String(url).split("?")[0];if(p.endsWith("data/banks/index.json")){attempts++;if(attempts===1)return {ok:false,json:async()=>{throw new Error("offline")}};return {ok:true,json:async()=>({banks:[{id:"retry",title:"重试题库",file:"missing.json"}],banksVersion:1})}}return {ok:false}};
+ rt.ctx.window.CURRENT_SCREEN="screenCatalog";ev(rt,"refreshCalls=0;renderCatalog=()=>refreshCalls++;loadCatalog()");await new Promise(r=>setTimeout(r,1550));assert.equal(attempts,2);assert.equal(ev(rt,"CATALOG.length"),1);assert.equal(ev(rt,"refreshCalls"),1);
+});
+test("shipped banks have valid ids, answers and supported types",()=>{
+ const rt=makeRuntime();let total=0;
+ for(const meta of JSON.parse(fs.readFileSync(path.join(ROOT,"data","banks","index.json"),"utf8")).banks){const d=bank(meta.file),ids=new Set();total+=d.questions.length;
+  for(const q of d.questions){assert.ok(q.id,"missing id in "+meta.file);assert.ok(!ids.has(q.id),"duplicate id "+q.id);ids.add(q.id);assert.ok(q.stem,"empty stem "+q.id);assert.ok(["single","multiple","judge","fill","short"].includes(q.type),"unsupported type "+q.type);
+   if(["single","multiple","judge"].includes(q.type)){rt.ctx.q=q;assert.equal(ev(rt,"normAnswer(q).bad"),null,"bad answer "+q.id);assert.ok(q.options.length>=2,"too few options "+q.id);}}
+ }
+ assert.equal(total,1977);
+});
+test("short answers render, self-grade and persist",()=>{
+ const rt=makeRuntime();ev(rt,'DB=defaultDB();B={bankId:"trfl",title:"土壤肥料学",questions:[{id:"s1",type:"short",stem:"[名词解释] 土壤",answer:"土壤定义",source:"土壤肥料学"}]};S={bankId:"trfl",list:B.questions.slice(),idx:0,mode:"sequence",picked:[null],status:[null],showAnswer:false,exam:null};bs("trfl").notes.s1="我的笔记";');ev(rt,"renderQ()");
+  assert.equal(ev(rt,"TYPE_NAME.short"),"名词解释");assert.equal(ev(rt,"TYPE_NAME[S.list[S.idx].type]"),"名词解释");assert.equal(ev(rt,"answerText(S.list[S.idx])"),"土壤定义");ev(rt,"S.showAnswer=true;renderQ();");assert.match(rt.elements.get("analysis").innerHTML,/土壤定义/);ev(rt,"selfGrade(true)");assert.equal(ev(rt,"bs('trfl').results.s1"),"right");assert.equal(JSON.parse(rt.store.quizstore_data_v2).banks.trfl.results.s1,"right");
+  assert.equal(rt.elements.get("noteBox").value,"我的笔记");ev(rt,'$("#filterType").value="fill"');assert.equal(ev(rt,"matchFilter(S.list[0])"),true);
+});
+test("chapter groups use question source and sort natural lecture order",()=>{
+ const rt=makeRuntime();ev(rt,'B={bankId:"x",title:"x",questions:[{id:"a",source:"第十六讲 全面从严治党",stem:"a"},{id:"b",source:"第二讲 总任务",stem:"b"},{id:"c",source:"第一讲 飞跃",stem:"c"},{id:"d",source:"第十讲 民生",stem:"d"}]}');
+ assert.deepEqual(Array.from(ev(rt,"chapterList()")),["第一讲","第二讲","第十讲","第十六讲"]);assert.equal(ev(rt,"questionGroup(B.questions[2])"),"第一讲");
+});
+test("every shipped bank has chapter groups",()=>{const rt=makeRuntime();for(const meta of JSON.parse(fs.readFileSync(path.join(ROOT,"data","banks","index.json"),"utf8")).banks){ev(rt,"B="+JSON.stringify({bankId:meta.id,title:meta.title,questions:bank(meta.file).questions})+";");const list=ev(rt,"chapterList()");assert.ok(list.length>0,meta.file);assert.ok(list.every(Boolean),meta.file);}});
+test("normal answer formats normalize",()=>{const rt=makeRuntime();for(const [input,expected] of [["A、C",[0,2]],["(B)",[1]],["A-D",[0,1,2,3]],["全选",[0,1,2,3]],["T",[0]]]){ev(rt,'q={type:'+JSON.stringify(input==="T"?"judge":"multiple")+',options:["甲","乙","丙","丁"],answer:'+JSON.stringify(input)+'}');assert.equal(ev(rt,"normAnswer(q).bad"),null,input);assert.deepEqual(Array.from(ev(rt,"q.answer")),expected,input);}});
+test("wrong answers stay until three consecutive reviews",()=>{const rt=makeRuntime();ev(rt,'DB=defaultDB();B={bankId:"b",title:"b",questions:[{id:"q",type:"single",stem:"s",options:["a","b"],answer:[0]}]};S={bankId:"b",list:B.questions.slice(),idx:0,mode:"sequence",picked:[[1]],status:[null],showAnswer:false,exam:null};q=B.questions[0]');ev(rt,"updateResult(q,false)");assert.ok(ev(rt,"bs('b').wrong.includes('q')"));assert.equal(ev(rt,"bs('b').wrongCnt.q"),1);for(let i=0;i<2;i++){ev(rt,"updateResult(q,true)");assert.ok(ev(rt,"bs('b').wrong.includes('q')"));}ev(rt,"updateResult(q,true)");assert.ok(!ev(rt,"bs('b').wrong.includes('q')"));assert.equal(ev(rt,"bs('b').srs.q"),undefined);ev(rt,"updateResult(q,true)");assert.ok(!ev(rt,"bs('b').wrong.includes('q')"));});
+test("catalogue and every data file load",async()=>{const rt=makeRuntime();await ev(rt,"loadCatalog().then(()=>CATALOG)");const c=ev(rt,"CATALOG");assert.equal(c.length,4);for(const meta of c){await ev(rt,"enterBank("+JSON.stringify(meta.id)+")");assert.equal(ev(rt,"B.bankId"),meta.id);assert.ok(ev(rt,"B.questions.length")>0);}});
+
+test("site files and release metadata are internally consistent",()=>{
+ const html=fs.readFileSync(path.join(ROOT,"index.html"),"utf8");
+ assert.match(html,/app\.js\?v=\d+a/);assert.match(html,/style\.css\?v=\d+a/);
+ const idx=JSON.parse(fs.readFileSync(path.join(ROOT,"data","banks","index.json"),"utf8"));
+ for(const b of idx.banks){assert.ok(fs.existsSync(path.join(ROOT,"data","banks",b.file)),b.file);const d=bank(b.file);assert.equal(d.bankId,b.id,"bankId mismatch "+b.file);}
+ const log=JSON.parse(fs.readFileSync(path.join(ROOT,"data","changelog.json"),"utf8")).entries;
+ assert.ok(log.length>=5);assert.ok(log[0].date>="2026-12-19");assert.ok(log[0].notes.length>=4);
+ assert.ok(fs.existsSync(path.join(ROOT,"sw.js")));assert.match(fs.readFileSync(path.join(ROOT,"sw.js"),"utf8"),/yuhan-shell-v1/);
+ const sw=fs.readFileSync(path.join(ROOT,"sw.js"),"utf8");assert.match(sw,/self\.registration\.scope/);assert.match(sw,/rel\.startsWith\("data\/"\)/);assert.match(sw,/rel\.endsWith\("\.apk"\)/);
+});
+test("all shipped fill and short answers are non-empty strings",()=>{
+ for(const meta of JSON.parse(fs.readFileSync(path.join(ROOT,"data","banks","index.json"),"utf8")).banks){
+  for(const q of bank(meta.file).questions){if(q.type==="fill"||q.type==="short")assert.ok(typeof q.answer==="string"&&q.answer.trim(),q.id);}
+ }
+});
