@@ -373,6 +373,32 @@ async function init(){
   loadDB();applySettings();bind();
   await loadCatalog();
   renderCatalog();showOnly("screenCatalog");
+  checkApkUpdate();
 }
+
+// App 版本更新提示：壳把 versionName 注入成 window.APP_VERSION；纯浏览器打开时没有，就不提示
+const LS_APKSEEN="quizstore_apkseen";
+async function checkApkUpdate(){
+  // 壳注入的原生接口；纯浏览器打开时没有 AppShell，就不提示下载 App
+  let cur="";try{if(window.AppShell&&window.AppShell.version)cur=String(window.AppShell.version());}catch(e){}
+  if(!cur)return;
+  if(localStorage.getItem(LS_APKSEEN)===cur)return;   // 当前版本已提醒过看新版
+  let d;try{d=await (await fetch("data/apk.json?t="+Date.now(),{cache:"no-store"})).json();}catch(e){return;}
+  const latest=d.versionName||"";
+  if(!latest||cmpVer(latest,cur)<=0)return;            // 已是最新
+  const ov=document.createElement("div");ov.className="overlay";
+  ov.innerHTML='<div class="overlay-box"><div class="overlay-head"><h3>发现新版本 v'+escapeHtml(latest)+'</h3></div>'+
+    '<p style="margin:0 0 8px;color:#667;font-size:13px">当前 v'+escapeHtml(cur)+' · '+escapeHtml(d.date||"")+'</p>'+
+    '<ul style="margin:0 0 16px;padding-left:18px;font-size:14px;line-height:1.8">'+
+    (d.notes||[]).map(n=>"<li>"+escapeHtml(n)+"</li>").join("")+'</ul>'+
+    '<a class="btn main" style="display:block;text-align:center;text-decoration:none;color:#fff" href="download.html">去下载新版本</a>'+
+    '<button class="btn ghost" style="width:100%;margin-top:10px" id="apkLater">以后再说</button></div>';
+  document.body.appendChild(ov);
+  ov.querySelector("#apkLater").onclick=()=>{localStorage.setItem(LS_APKSEEN,cur);ov.remove();};
+  // 打开下载页即视为看过，不再重复提醒（避免每次进 App 都弹）
+  ov.querySelector("a").onclick=()=>{localStorage.setItem(LS_APKSEEN,cur);ov.remove();};
+}
+function cmpVer(a,b){const pa=String(a).split(".").map(Number),pb=String(b).split(".").map(Number);
+  for(let i=0;i<Math.max(pa.length,pb.length);i++){const x=pa[i]||0,y=pb[i]||0;if(x!==y)return x-y;}return 0;}
 
 document.addEventListener("DOMContentLoaded",init);
