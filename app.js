@@ -4,10 +4,10 @@ const LS_DATA="quizstore_data_v2", LS_UNLOCK="quizstore_unlocked";
 const TYPE_NAME={single:"单选",multiple:"多选",judge:"判断",fill:"填空/简答"};
 const TYPE_TAG={single:"单",multiple:"多",judge:"判",fill:"填"};
 
-function defaultDB(){return {settings:{dark:false,font:1.0},banks:{},custom:[]};}
+function defaultDB(){return {settings:{dark:false,font:1.0,autoNext:true},banks:{},custom:[]};}
 let DB=defaultDB();
 function loadDB(){try{const d=JSON.parse(localStorage.getItem(LS_DATA)||"null");if(d)DB=Object.assign(defaultDB(),d);}catch(e){}
-  if(!DB.banks)DB.banks={};if(!DB.custom)DB.custom=[];if(!DB.settings)DB.settings={dark:false,font:1.0};}
+  if(!DB.banks)DB.banks={};if(!DB.custom)DB.custom=[];if(!DB.settings)DB.settings={dark:false,font:1.0,autoNext:true};}
 function saveDB(){localStorage.setItem(LS_DATA,JSON.stringify(DB));}
 function unlockedMap(){try{return JSON.parse(localStorage.getItem(LS_UNLOCK)||"{}");}catch(e){return {};}}
 function setUnlocked(id){const m=unlockedMap();m[id]=true;localStorage.setItem(LS_UNLOCK,JSON.stringify(m));}
@@ -79,7 +79,7 @@ function isUnlocked(id){return true;}   // 全开放：不再校验兑换码
 async function loadCatalog(){CATALOG=[];
   try{const idx=await (await fetch("data/banks/index.json?t="+Date.now())).json();
     (idx.banks||[]).forEach(b=>CATALOG.push({id:b.id,title:b.title,desc:b.desc,price:b.price,file:b.file,docs:b.docs}));
-    checkBanksUpdate(idx.banksVersion);}catch(e){}
+    checkBanksUpdate(idx.banksVersion);}catch(e){toast("网络未就绪，稍后自动重试");setTimeout(loadCatalog,1500);}   // 冷启动常撞上网络没起来，重试一次
   DB.custom.forEach(cb=>CATALOG.push({id:cb.id,title:cb.title,questions:cb.questions,custom:true,desc:"自定义导入"}));}
 
 async function enterBank(id){const meta=CATALOG.find(b=>b.id===id);if(!meta){toast("题库不存在");return;}
@@ -211,9 +211,14 @@ function onPick(i){const q=S.list[S.idx];
   if(q.type==="multiple"){S.picked[S.idx]=S.picked[S.idx]||[];const arr=S.picked[S.idx],p=arr.indexOf(i);if(p>=0)arr.splice(p,1);else arr.push(i);renderQ();return;}
   S.picked[S.idx]=[i];gradeCurrent();}
 
-function gradeCurrent(){const q=S.list[S.idx],pick=(S.picked[S.idx]||[]).slice().sort().join(","),ans=(q.answer||[]).slice().sort().join(",");
-  const ok=pick===ans&&pick!=="";S.status[S.idx]=ok?"right":"wrong";updateResult(q,ok);renderQ();}
-function selfGrade(ok){const q=S.list[S.idx];S.status[S.idx]=ok?"right":"wrong";updateResult(q,ok);renderQ();}
+function gradeCurrent(){const q=S.list[S.idx];if(!(S.picked[S.idx]||[]).length){toast("先选选项再确认");return;}  // 空选确认会被判错，先拦住
+  const pick=S.picked[S.idx].slice().sort().join(","),ans=(q.answer||[]).slice().sort().join(",");
+  const ok=pick===ans;S.status[S.idx]=ok?"right":"wrong";updateResult(q,ok);renderQ();autoNext(ok);}
+function selfGrade(ok){const q=S.list[S.idx];S.status[S.idx]=ok?"right":"wrong";updateResult(q,ok);renderQ();autoNext(ok);}
+// 答对自动下一题：设置里可关；用 idx 快照判重，避免延时期间用户已手动滑走被连跳两题
+function autoNext(ok){if(!ok||!DB.settings.autoNext||S.exam)return;const at=S.idx;
+  if(at>=S.list.length-1)return;
+  setTimeout(()=>{if(S&&S.bankId&&window.CURRENT_SCREEN==="screenQuiz"&&S.idx===at&&S.status[at]==="right"){S.idx++;S.showAnswer=false;renderQ();}},600);}
 function updateResult(q,ok){const st=bs(S.bankId);st.results[q.id]=ok?"right":"wrong";
   st.doneAt[q.id]=Date.now();                       // 报告要按天统计
   const idx=st.wrong.indexOf(q.id);
@@ -231,7 +236,8 @@ function renderActions(){const q=S.list[S.idx],st=bs(S.bankId),graded=!!S.status
     else{if(S.idx===S.list.length-1)mk("完成","main",goHome);}
     return;}
   if(!graded){
-    if(q.type==="multiple")mk("确认作答","main",gradeCurrent);
+    if(q.type==="multiple"){mk("确认作答","main",gradeCurrent);
+      if(!(S.picked[S.idx]||[]).length)act.lastChild.classList.add("ghost");}  // 未选时按钮变灰，选了才亮绿
     else if(!act.children.length){const t=document.createElement("div");t.style.cssText="color:#889;font-size:13px";t.textContent="点选项作答，左右滑动切题";act.appendChild(t);}}
   else{const wc=st.wrongCnt&&st.wrongCnt[q.id]||1;
     const tip=document.createElement("div");tip.style.cssText="color:"+(graded==="wrong"?"#d9534f":"#889")+";font-size:13px;flex:1";
@@ -276,7 +282,8 @@ function doSearch(){const q=$("#searchInput").value.trim().toLowerCase();const b
 
 function applySettings(){document.body.classList.toggle("dark",!!DB.settings.dark);
   document.documentElement.style.setProperty("--fs",DB.settings.font||1.0);
-  $("#darkToggle").checked=!!DB.settings.dark;$("#fontRange").value=DB.settings.font||1.0;}
+  $('#darkToggle').checked=!!DB.settings.dark;$('#fontRange').value=DB.settings.font||1.0;
+  $('#autoNextToggle').checked=DB.settings.autoNext!==false;}
 
 function exportWrong(){const st=bs(B.bankId);const qs=B.questions.filter(q=>st.wrong.includes(q.id));
   if(!qs.length){toast("错题本是空的");return;}
@@ -333,7 +340,8 @@ function bind(){
   $("#btnSubmitExam").onclick=()=>submitExam(false);
   $("#btnSettings").onclick=()=>{$("#settingsOverlay").classList.remove("hidden");applySettings();};
   $("#closeSettings").onclick=()=>$("#settingsOverlay").classList.add("hidden");
-  $("#darkToggle").onchange=e=>{DB.settings.dark=e.target.checked;saveDB();applySettings();};
+  $('#darkToggle').onchange=e=>{DB.settings.dark=e.target.checked;saveDB();applySettings();};
+  $('#autoNextToggle').onchange=e=>{DB.settings.autoNext=e.target.checked;saveDB();};
   $("#fontRange").oninput=e=>{DB.settings.font=+e.target.value;saveDB();applySettings();};
   $("#btnExportWrong").onclick=exportWrong;
   $("#searchBtn").onclick=doSearch;
