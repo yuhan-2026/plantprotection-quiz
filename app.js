@@ -396,6 +396,7 @@ function bind(){
   $('#autoNextToggle').onchange=e=>{DB.settings.autoNext=e.target.checked;saveDB();};
   $("#fontRange").oninput=e=>{DB.settings.font=+e.target.value;saveDB();applySettings();};
   $("#btnExportWrong").onclick=exportWrong;
+  $("#btnChangelog").onclick=showChangelog;
   $("#searchBtn").onclick=doSearch;
   $("#searchInput").addEventListener("keydown",e=>{if(e.key==="Enter")doSearch();});
   $("#noteBox").addEventListener("input",e=>{if(!S)return;const q=S.list[S.idx];bs(S.bankId).notes[q.id]=e.target.value;saveDB();});
@@ -452,6 +453,28 @@ async function checkApkUpdate(){
 }
 function cmpVer(a,b){const pa=String(a).split(".").map(Number),pb=String(b).split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){const x=pa[i]||0,y=pb[i]||0;if(x!==y)return x-y;}return 0;}
+
+// 更新日志：设置里随时可查，把 data/apk.json 的 history 全列出来（最新的在最上面）
+async function showChangelog(){
+  let d;try{d=await (await fetch("data/apk.json?t="+Date.now(),{cache:"no-store"})).json();}catch(e){toast("读不到更新日志，检查网络");return;}
+  let cur="";try{if(window.AppShell&&window.AppShell.version)cur=String(window.AppShell.version());}catch(e){}
+  const list=(d.history&&d.history.length)?d.history:[{versionName:d.versionName,date:d.date,notes:d.notes}];
+  let tagged=false;   // 只给第一条同版本打「当前版本」，避免多条重复打标签
+  const html=list.map(v=>{const isCur=!tagged&&v.versionName&&v.versionName===cur;if(isCur)tagged=true;
+    return '<div style="margin-bottom:18px"><div style="font-weight:700;font-size:15px;color:#1f6f43">v'+
+      escapeHtml(v.versionName||"")+(isCur?' <span style="font-size:11px;background:#e7f3eb;border-radius:5px;padding:1px 6px;font-weight:400">当前版本</span>':"")+
+      (v.title?'<span style="font-size:12px;color:#1f6f43;background:#eef7f1;border-radius:5px;padding:1px 6px;font-weight:400;margin-left:6px">'+escapeHtml(v.title)+'</span>':"")+
+      (v.date?'<span style="font-size:12px;color:#889;font-weight:400;margin-left:8px">'+escapeHtml(v.date)+'</span>':"")+'</div>'+
+      '<ul style="margin:6px 0 0;padding-left:18px;font-size:13.5px;line-height:1.85;color:#3a4a42">'+
+      (v.notes||[]).map(n=>"<li>"+escapeHtml(n)+"</li>").join("")+'</ul></div>';}).join("");
+  const ov=document.createElement("div");ov.className="overlay";
+  ov.innerHTML='<div class="overlay-box"><div class="overlay-head"><h3>更新日志</h3>'+
+    '<button class="ibtn" id="clClose">×</button></div>'+
+    '<div style="max-height:60vh;overflow:auto">'+html+'</div>'+
+    '<a class="btn ghost" style="display:block;text-align:center;text-decoration:none;margin-top:8px" href="download.html">看看有没有新版</a></div>';
+  document.body.appendChild(ov);
+  ov.querySelector("#clClose").onclick=()=>ov.remove();
+}
 
 // 键盘快捷键（电脑上刷题）：←/→ 翻页，Enter 确认或下一题，V 显示答案，1-8 选选项。
 // 手机上没键盘，这段完全不影响触屏操作。
