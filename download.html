@@ -21,15 +21,22 @@ h1{margin:0 0 8px;font-size:22px;font-weight:600;letter-spacing:.5px}
 .tip{margin-top:20px;padding:14px 16px;background:#fff8e6;border:1px solid #f0d9a0;
   border-radius:12px;font-size:13px;color:#7a5c12;line-height:1.75;text-align:left}
 .tip b{color:#5c4409}
+.tip.good{background:#f2f8f4;border-color:#cfe0d4;color:#2f4a3a}
+.tip.good b{color:#1d5c37}
+.faq{margin-top:20px;text-align:left}
+.faq h2{font-size:14px;margin:0 0 10px;color:#4a5d53;font-weight:600}
+.faq dt{font-size:13px;font-weight:600;color:#2f4a3a;margin-top:12px}
+.faq dd{margin:4px 0 0;font-size:13px;color:#6b7d73;line-height:1.7}
+.foot{margin-top:22px;font-size:11.5px;color:#9aa8a0;line-height:1.7}
 </style>
 </head>
 <body>
 <div class="card">
   <h1>Yuhan 刷题</h1>
   <p class="sub">植物保护学 · 精准农业 · 土壤肥料学 · 新思想<br>题库联网自动更新，一次安装长期用</p>
-  <a class="btn" href="Yuhan-v3.0.apk" download>下载 App（安卓）</a>
-  <p class="meta">版本 3.0 · 1.2 MB · 需 Android 7.0 以上</p>
-  <div class="tip" style="background:#f2f8f4;border-color:#cfe0d4;color:#2f4a3a">
+  <a class="btn" id="dl" href="Yuhan-v3.0.apk" download>下载 App（安卓）</a>
+  <p class="meta" id="meta">版本 3.0 · 1.2 MB · 需 Android 7.0 以上</p>
+  <div class="tip good" id="notes">
     <b>本次更新（v3.0）</b><br>
     · 多选题没选选项时点确认不再判错，按钮变灰并提示<br>
     · 新增「答对自动下一题」，可在设置里关闭<br>
@@ -42,6 +49,34 @@ h1{margin:0 0 8px;font-size:22px;font-weight:600;letter-spacing:.5px}
     点右上角 <b>···</b> → <b>在浏览器打开</b>，再点下载。<br>
     安装时若提示风险，选“继续安装 / 允许本次安装”即可。
   </div>
+
+  <dl class="faq">
+    <h2>常见问题</h2>
+    <dt>要装什么版本？</dt>
+    <dd>就点上面那个按钮，只有一个包，Android 7.0 以上都能装。</dd>
+    <dt>提示“未知来源 / 有风险”怎么办？</dt>
+    <dd>是自己签名的安装包，不是病毒。安装页面点「继续安装」；如果被拦住，去 设置 → 应用 → 特殊权限 → 安装未知应用，允许浏览器安装。</dd>
+    <dt>题库会更新吗？</dt>
+    <dd>会。题库联网自动拉新版，装一次就行，不用为了加题重装。</dd>
+    <dt>我的进度存在哪？</dt>
+    <dd>全部存在手机本地，不上传服务器。卸载 App 会一起删掉，重要的话先在设置里导出错题。</dd>
+    <dt>以后会收费吗？</dt>
+    <dd>全部题库免费开放，不需要兑换码。</dd>
+  </dl>
+
+  <p class="foot">题库为个人整理，仅供学习参考，版权归原作者所有。</p>
 </div>
+<script>
+// 版本/更新日志/体积统一从 data/apk.json 读，避免和 App 内弹窗各写一份而漂移
+fetch("data/apk.json?t="+Date.now()).then(r=>r.json()).then(d=>{
+  const v=d.versionName||"";
+  if(!v)return;
+  document.querySelector("#dl").setAttribute("href","Yuhan-v"+v+".apk");
+  const mb=d.bytes?(d.bytes/1048576).toFixed(1)+" MB · ":"";
+  document.querySelector("#meta").textContent="版本 "+v+" · "+mb+"需 Android 7.0 以上";
+  if(d.notes&&d.notes.length)document.querySelector("#notes").innerHTML=
+    "<b>本次更新（v"+v+"）</b><br>"+d.notes.map(n=>"· "+n).join("<br>");
+}).catch(()=>{}); // 读不到就用上面的兜底文案，下载链接仍然可用
+</script>
 </body>
 </html>

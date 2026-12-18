@@ -8,11 +8,15 @@ function defaultDB(){return {settings:{dark:false,font:1.0,autoNext:true},banks:
 let DB=defaultDB();
 function loadDB(){try{const d=JSON.parse(localStorage.getItem(LS_DATA)||"null");if(d)DB=Object.assign(defaultDB(),d);}catch(e){}
   if(!DB.banks)DB.banks={};if(!DB.custom)DB.custom=[];if(!DB.settings)DB.settings={dark:false,font:1.0,autoNext:true};}
-function saveDB(){localStorage.setItem(LS_DATA,JSON.stringify(DB));}
+function saveDB(){const json=JSON.stringify(DB);try{localStorage.setItem(LS_DATA,json);}catch(e){
+  // 存满了（QuotaExceededError）就让用户先把数据导出，别静默丢掉进度
+  const quota=e&&(e.name==="QuotaExceededError"||e.code===22||e.code===1014);
+  toast(quota?"存储空间已满，进度没存上！请到设置导出错题后清理":"保存失败："+(e&&e.name||"未知"));
+  console.error("saveDB failed",e);}}
 function unlockedMap(){try{return JSON.parse(localStorage.getItem(LS_UNLOCK)||"{}");}catch(e){return {};}}
 function setUnlocked(id){const m=unlockedMap();m[id]=true;localStorage.setItem(LS_UNLOCK,JSON.stringify(m));}
-function bs(id){if(!DB.banks[id])DB.banks[id]={results:{},wrong:[],fav:[],notes:{},lastPos:{},doneAt:{},wrongCnt:{}};const b=DB.banks[id];
-  b.results=b.results||{};b.wrong=b.wrong||[];b.fav=b.fav||[];b.notes=b.notes||{};b.lastPos=b.lastPos||{};b.doneAt=b.doneAt||{};b.wrongCnt=b.wrongCnt||{};return b;}
+function bs(id){if(!DB.banks[id])DB.banks[id]={results:{},wrong:[],fav:[],notes:{},lastPos:{},doneAt:{},wrongCnt:{},srs:{}};const b=DB.banks[id];
+  b.results=b.results||{};b.wrong=b.wrong||[];b.fav=b.fav||[];b.notes=b.notes||{};b.lastPos=b.lastPos||{};b.doneAt=b.doneAt||{};b.wrongCnt=b.wrongCnt||{};b.srs=b.srs||{};return b;}
 
 let CATALOG=[], B=null, S=null, CODES=null, timerId=null;
 // 题库版本弹窗：管理员每次上传题库把 index.json 的 banksVersion +1，用户这边就会提示更新
@@ -88,7 +92,7 @@ async function enterBank(id){const meta=CATALOG.find(b=>b.id===id);if(!meta){toa
   else{const c=bankCacheGet();
     if(c&&c.bankId===id){data=c.data;fetchFresh(id,meta.file,meta.title);}  // 先用缓存秒开，后台静默更新
     else{data=await fetchFresh(id,meta.file,meta.title);if(!data){toast("题库加载失败，请检查网络后重试");return;}}}
-  B={bankId:id,title:data.title||meta.title,questions:data.questions||[]};
+  B={bankId:id,title:data.title||meta.title,questions:normalizeBank(data.questions||[])};
   renderHome();}
 
 function renderBankSelect(){const sel=$("#bankSelect");if(CATALOG.length<=1){sel.classList.add("hidden");return;}
@@ -102,16 +106,9 @@ function renderCatalog(){const wrap=$("#catalogList");wrap.innerHTML="";if(!CATA
       if(b.docs)card.setAttribute("data-id","zl");
       card.innerHTML='<div class="bc-head"><h3>'+escapeHtml(b.title)+'</h3>'+(b.docs?b.docs.map(function(d){return '<a class="btn main bc-btn docs-btn" style="width:auto;padding:6px 14px;color:#fff;text-decoration:none;font-size:13px" href="data/docs/'+encodeURIComponent(d.file)+'" download>📄 '+escapeHtml(d.title)+' <span style="opacity:.75;font-weight:400">下载</span></a>';}).join(""):'<span style="font-size:12px;color:#889">题库</span>')+'</div>';
       card.innerHTML+='<p class="bc-desc">'+escapeHtml(b.desc||"")+'</p>'+
-        (b.docs?"":'<button class="btn main bc-btn">'+(unlocked?"开始刷题":"输入兑换码解锁")+'</button>');
-      if(!b.docs)card.querySelector(".bc-btn").onclick=function(){if(isUnlocked(b.id))enterBank(b.id);else openUnlock(b.id);};
+        (b.docs?"":'<button class="btn main bc-btn">开始刷题</button>');
+      if(!b.docs)card.querySelector(".bc-btn").onclick=function(){enterBank(b.id);};
       wrap.appendChild(card);});}
-let unlockBankId=null;
-function openUnlock(id){unlockBankId=id;$("#unlockCode").value="";$("#unlockMsg").textContent="";$("#unlockOverlay").classList.remove("hidden");}
-function closeUnlock(){$("#unlockOverlay").classList.add("hidden");}
-async function doUnlockConfirm(){const code=$("#unlockCode").value.trim();const msg=$("#unlockMsg");if(!code){msg.style.color="#d9534f";msg.textContent="请输入兑换码";return;}
-  msg.style.color="#889";msg.textContent="验证中…";const ok=await tryUnlock(code,unlockBankId);
-  if(ok){setUnlocked(unlockBankId);msg.style.color="#1f9d55";msg.textContent="解锁成功！";renderCatalog();setTimeout(async function(){closeUnlock();await enterBank(unlockBankId);},600);}
-  else{msg.style.color="#d9534f";msg.textContent="兑换码无效，请核对";}}
 function populateSourceFilter(){const sel=$("#filterSource");const cur=sel.value;
   const srcs=[];B.questions.forEach(q=>{if(q.source&&srcs.indexOf(q.source)<0)srcs.push(q.source);});
   sel.innerHTML='<option value="">全部</option>'+srcs.map(function(x){return '<option value="'+escapeHtml(x)+'">'+escapeHtml(x)+'</option>';}).join("");
@@ -157,6 +154,9 @@ function matchFilter(q){const ft=$("#filterType").value,fs=$("#filterSource").va
 function startMode(mode){const id=B.bankId,st=bs(id);
   let base=B.questions.filter(matchChapter);
   if(mode==="wrong"){base=base.filter(q=>st.wrong.includes(q.id));if(!base.length){toast("错题本是空的，先去刷题吧~");return;}}
+  if(mode==="due"){const now=Date.now();
+    base=base.filter(q=>st.wrong.includes(q.id)&&((st.srs&&st.srs[q.id]&&st.srs[q.id].next)||0)<=now);
+    if(!base.length){toast(st.wrong.length?"今天的复习都做完了，明天再来~":"错题本是空的，先去刷题吧~");return;}}
   if(mode==="fav"){base=base.filter(q=>st.fav.includes(q.id));if(!base.length){toast("还没有收藏题目，刷题时点右上角★收藏");return;}}
   if(mode==="random"){base=shuffle(base.slice());}
   if(mode==="exam"){base=base.filter(q=>q.type!=="fill");if(base.length<5){toast("可考题目太少");return;}base=shuffle(base.slice()).slice(0,Math.min(50,base.length));startExam(base);return;}
@@ -221,9 +221,18 @@ function autoNext(ok){if(!ok||!DB.settings.autoNext||S.exam)return;const at=S.id
   setTimeout(()=>{if(S&&S.bankId&&window.CURRENT_SCREEN==="screenQuiz"&&S.idx===at&&S.status[at]==="right"){S.idx++;S.showAnswer=false;renderQ();}},600);}
 function updateResult(q,ok){const st=bs(S.bankId);st.results[q.id]=ok?"right":"wrong";
   st.doneAt[q.id]=Date.now();                       // 报告要按天统计
+  // 错题复习阶梯：错一次归零(明天再练)，连对升级(间隔拉长)，连对 3 次算掌握不再进错题池
+  const DAY=864e5,srs=st.srs[q.id]||{lv:0,streak:0};
+  if(ok){srs.streak++;srs.lv=Math.min(6,srs.lv+1);}
+  else{srs.streak=0;srs.lv=0;}
+  const gap=[1,1,3,7,14,30,60][srs.lv]||1;
+  srs.next=srs.streak>=3&&ok?0:Date.now()+gap*DAY;
+  st.srs[q.id]=srs;
+  const mastered=ok&&srs.streak>=3;
   const idx=st.wrong.indexOf(q.id);
-  if(ok){if(idx>=0)st.wrong.splice(idx,1);delete st.wrongCnt[q.id];}   // 答对就清计数，只看"还在错"的
+  if(ok){if(idx>=0)st.wrong.splice(idx,1);delete st.wrongCnt[q.id];}   // 答对就移出错题本，只看"还在错"的
   else{if(idx<0)st.wrong.push(q.id);st.wrongCnt[q.id]=(st.wrongCnt[q.id]||0)+1;}
+  if(mastered)delete st.srs[q.id];
   st.lastPos[S.mode]=S.idx;saveDB();}
 
 function renderActions(){const q=S.list[S.idx],st=bs(S.bankId),graded=!!S.status[S.idx],act=$("#quizActions");act.innerHTML="";
@@ -256,14 +265,22 @@ function renderCard(){const grid=$("#cardGrid");grid.innerHTML="";
   $("#btnSubmitExam").classList.toggle("hidden",S.mode!=="exam");}
 
 function submitExam(auto){if(!S||S.mode!=="exam")return;clearInterval(timerId);
-  let right=0;S.list.forEach((q,i)=>{const p=S.picked[i];if(p&&p.length){const ok=p.slice().sort().join(",")===((q.answer||[]).slice().sort().join(","));S.status[i]=ok?"right":"wrong";updateResult(q,ok);if(ok)right++;}});
+  let right=0;S.byType={};S.list.forEach((q,i)=>{const p=S.picked[i];
+    const t=S.byType[q.type]=S.byType[q.type]||{total:0,right:0};t.total++;
+    if(p&&p.length){const ok=p.slice().sort().join(",")===((q.answer||[]).slice().sort().join(","));S.status[i]=ok?"right":"wrong";updateResult(q,ok);if(ok){right++;t.right++;}}});
   const total=S.list.length;const rate=Math.round(right/total*100);showResult(rate,right,total,auto);}
 
 function showResult(rate,right,total,auto){showOnly("screenResult");
   $("#resultRate").textContent=rate;
-  $("#resultText").textContent="答对 "+right+" / "+total+" 题（及格线 60%）";
+  $("#resultText").textContent="答对 "+right+" / "+total+" 题（及格线 60%）"+(auto?"　⏰ 时间到自动交卷":"");
   $("#resultComment").textContent=rate>=60?(rate>=85?"优秀！稳了 👍":"及格啦，继续加油！"):"还差一点，去错题本复盘一下~";
-  $("#btnResultComment2")?0:0;}
+  // 按题型看哪一块弱：行测/选择失分和填空失分是两种问题
+  let box=document.getElementById("resultByType");
+  if(!box){box=document.createElement("div");box.id="resultByType";box.style.cssText="margin:16px auto 8px;max-width:320px;font-size:13px;color:#556;line-height:1.9";
+    $(".result-wrap").insertBefore(box,$("#btnResultRetry"));}
+  const bt=S&&S.byType||{};box.innerHTML=Object.keys(bt).map(t=>{
+    const o=bt[t],p=Math.round(o.right/o.total*100);
+    return '<div style="display:flex;justify-content:space-between"><span>'+escapeHtml(TYPE_NAME[t]||t)+'</span><span><b>'+o.right+'/'+o.total+'</b>（'+p+'%）</span></div>';}).join("");}
 
 function goHome(){clearInterval(timerId);if(S&&S.exam)S.exam=null;renderHome();}
 
@@ -311,11 +328,48 @@ function chapterStats(){const st=bs(B.bankId);return chapterList().map(c=>{
   let a=0,r=0;qs.forEach(q=>{if(st.results[q.id]){a++;if(st.results[q.id]==="right")r++;}});
   return {name:/^[0-9]+$/.test(c)?"第"+c+"讲":c,total:qs.length,done:a,acc:a?Math.round(r/a*100):0};});}
 
+// 答案归一化：把 "A、C" / "(A)" / "A-D" / "ABCD" / "对√T" 各种写法统一成选项下标数组。
+// 题库里的 answer 有时是数组、有时是字符串，判分只认下标数组，所以入口处先规范化一次。
+function normAnswer(q){
+  const opts=q.options||[],n=opts.length;
+  const finish=arr=>{const s=Array.from(new Set(arr)).filter(i=>i>=0&&i<n).sort((a,b)=>a-b);
+    return s.length?s:null;};
+  let a=q.answer;
+  // 判断题：答案可能写"对/错/正确/错误/√/×/T/F"
+  if(q.type==="judge"){
+    // 已经是下标数组的直接用（题库里绝大多数就是 [0]/[1]），别再走文本匹配
+    if(Array.isArray(a)&&a.length&&a.every(x=>typeof x==="number")){q.answer=finish(a);return {bad:q.answer?null:q.id};}
+    const t=Array.isArray(a)?a.map(x=>String(x)).join(""):String(a==null?"":a).trim();const T=t.toUpperCase();
+    if(/对|正确|√|TRUE|^T$|^A$|^Y$/i.test(t)||T==="T"){q.answer=finish([0]);return {bad:null};}
+    if(/错|错误|×|✗|FALSE|^F$|^B$|^N$/i.test(t)||T==="F"){q.answer=finish([1]);return {bad:null};}
+    if(Array.isArray(a)&&a.length){q.answer=finish(a.map(Number));return {bad:null};}
+    return {bad:q.id};
+  }
+  if(Array.isArray(a)){q.answer=finish(a.map(x=>typeof x==="number"?x:NaN));return {bad:q.answer?null:q.id};}
+  if(a==null||a===""){q.answer=null;return {bad:q.id};}
+  let s=String(a).toUpperCase();
+  if(/^(全选|ALL|全部)$/.test(s)){q.answer=finish(opts.map((_,i)=>i));return {bad:q.answer?null:q.id};}
+  const out=[];
+  // 区间 A-D 展开
+  const range=/([A-H])\s*[-~—－至]\s*([A-H])/g;let m;
+  while((m=range.exec(s))){const x=m[1].charCodeAt(0),y=m[2].charCodeAt(0);
+    for(let c=Math.min(x,y);c<=Math.max(x,y);c++)out.push(c-65);}
+  s=s.replace(range," ");
+  // 余下的单个字母
+  (s.match(/[A-H]/g)||[]).forEach(ch=>out.push(ch.charCodeAt(0)-65));
+  q.answer=finish(out);
+  return {bad:q.answer?null:q.id};
+}
+// 进题库时把整个题库过一遍，保证后面判分拿到的一定是下标数组
+function normalizeBank(questions){(questions||[]).forEach(q=>{if(q.type!=="fill"&&q.type!=="short")normAnswer(q);});return questions;}
+
 function importBank(file){const rd=new FileReader();rd.onload=()=>{try{const d=JSON.parse(rd.result);
     if(!d.questions||!Array.isArray(d.questions))throw new Error("缺少 questions 数组");
+    const bad=[];d.questions.forEach(q=>{if(q.type==="fill"||q.type==="short")return;const r=normAnswer(q);if(r.bad)bad.push(r.bad);});
     const id="custom_"+Date.now();const title=d.title||("导入题库"+DB.custom.length);
     DB.custom.push({id,title,questions:d.questions});saveDB();
-    loadCatalog().then(()=>enterBank(id));toast("导入成功："+title+"（"+d.questions.length+"题）");}
+    loadCatalog().then(()=>enterBank(id));
+    toast("导入成功："+title+"（"+d.questions.length+"题）"+(bad.length?"，"+bad.length+" 题答案异常："+bad.slice(0,3).join("、"):""));}
   catch(e){toast("导入失败："+e.message);}};rd.readAsText(file,"utf-8");}
 
 function bind(){
@@ -330,8 +384,6 @@ function bind(){
       else{if(S.idx>0){S.idx--;S.showAnswer=false;renderQ();}}},{passive:true});})();
 
   $("#btnToCatalog").onclick=showCatalog;
-  $("#closeUnlock").onclick=closeUnlock;
-  $("#unlockConfirm").onclick=doUnlockConfirm;
   document.querySelectorAll(".mode-btn").forEach(b=>b.onclick=()=>startMode(b.dataset.mode));
   $("#btnBack").onclick=goHome;
   $("#btnFav").onclick=toggleFav;
@@ -370,7 +422,7 @@ function buildLockPanel(){const lp=document.createElement("div");lp.id="lockPane
     else{msg.style.color="#d9534f";msg.textContent="兑换码无效，请核对";}};}
 
 async function init(){
-  loadDB();applySettings();bind();
+  loadDB();applySettings();bind();bindKeys();
   await loadCatalog();
   renderCatalog();showOnly("screenCatalog");
   checkApkUpdate();
@@ -400,5 +452,28 @@ async function checkApkUpdate(){
 }
 function cmpVer(a,b){const pa=String(a).split(".").map(Number),pb=String(b).split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){const x=pa[i]||0,y=pb[i]||0;if(x!==y)return x-y;}return 0;}
+
+// 键盘快捷键（电脑上刷题）：←/→ 翻页，Enter 确认或下一题，V 显示答案，1-8 选选项。
+// 手机上没键盘，这段完全不影响触屏操作。
+function bindKeys(){
+  document.addEventListener("keydown",e=>{
+    if(!S||window.CURRENT_SCREEN!=="screenQuiz")return;
+    if(e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;
+    const t=e.target;if(t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.isContentEditable))return;
+    if(document.querySelector(".overlay:not(.hidden)"))return;
+    const q=S.list[S.idx];if(!q)return;
+    if(e.key==="ArrowRight"||e.key==="ArrowLeft"){
+      const d=e.key==="ArrowRight"?1:-1;if(S.idx+d>=0&&S.idx+d<S.list.length){S.idx+=d;S.showAnswer=false;renderQ();e.preventDefault();}return;}
+    if(e.key==="Enter"){
+      if(S.mode==="exam")return;
+      if(!S.status[S.idx]){if(q.type==="multiple"||q.type==="fill"){if(S.mode!=="recite")gradeCurrent();}return;}
+      if(S.idx<S.list.length-1){S.idx++;S.showAnswer=false;renderQ();}e.preventDefault();return;}
+    if(e.key==="v"||e.key==="V"){
+      if(q.type==="fill"&&!S.showAnswer){S.showAnswer=true;renderQ();}return;}
+    if(/^[1-8]$/.test(e.key)){
+      const i=+e.key-1;if(!q.options||i>=q.options.length||S.mode==="recite")return;
+      onPick(i);e.preventDefault();}
+  });
+}
 
 document.addEventListener("DOMContentLoaded",init);
