@@ -4,28 +4,24 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Yuhan</title>
-<link rel="stylesheet" href="style.css?v=20261223a">
+<link rel="stylesheet" href="style.css?v=20261222b">
 </head>
 <body>
-<!-- 题库列表 -->
+<!-- 刷题：题库列表 -->
 <section id="screenCatalog" class="screen">
   <header class="catalog-hero">
-    <h1>题库小店</h1>
-    <p class="catalog-sub">选择题库，直接开始刷题</p>
+    <h1>刷题</h1>
+    <p class="catalog-sub">选择题库开始刷题，全部题库免费开放</p>
   </header>
   <div id="catalogList" class="catalog-list"></div>
-  <div class="catalog-foot">全部题库免费开放</div>
 </section>
 
-<!-- 首页 -->
-<section id="screenHome" class="screen">
+<!-- 题库首页 -->
+<section id="screenHome" class="screen hidden">
   <header class="hero">
     <div class="hero-top">
       <button id="btnToCatalog" class="ibtn" title="题库列表">←</button>
       <h1 id="homeTitle">植物保护学</h1>
-      <div class="hero-btns">
-        <button id="btnSettings" class="ibtn" title="设置">⚙</button>
-      </div>
     </div>
     <div id="homeStats" class="stats"></div>
     <select id="bankSelect" class="bank-select hidden"></select>
@@ -41,7 +37,7 @@
   </div>
 
   <div class="search-row">
-    <input id="searchInput" placeholder="搜索题干关键词…">
+    <input id="searchInput" placeholder="搜索题干 / 选项 / 解析 / 笔记…">
     <button id="searchBtn" class="sbtn">搜</button>
   </div>
   <div id="searchResults" class="search-results hidden"></div>
@@ -101,20 +97,32 @@
   </div>
 </section>
 
-<!-- 答题卡 -->
-<div id="cardOverlay" class="overlay hidden">
-  <div class="overlay-box">
-    <div class="overlay-head"><h3>答题卡</h3><button id="closeCard" class="ibtn">×</button></div>
-    <div id="cardGrid" class="card-grid"></div>
-    <div class="legend"><span class="lg right">答对</span><span class="lg wrong">答错</span><span class="lg done">已选</span><span class="lg">未答</span></div>
-    <button id="btnSubmitExam" class="btn main hidden">交卷</button>
-  </div>
-</div>
+<!-- 资料 -->
+<section id="screenDocs" class="screen hidden">
+  <header class="catalog-hero">
+    <h1>资料</h1>
+    <p class="catalog-sub">电子知识点资料下载</p>
+  </header>
+  <div id="docsList" class="catalog-list"></div>
+</section>
+
+<!-- 兑换 -->
+<section id="screenRedeem" class="screen hidden">
+  <header class="catalog-hero">
+    <h1>兑换</h1>
+    <p class="catalog-sub">兑换码入口</p>
+  </header>
+  <div class="empty-card">兑换功能暂未开放，开放后会在这里通知。</div>
+</section>
 
 <!-- 设置 -->
-<div id="settingsOverlay" class="overlay hidden">
-  <div class="overlay-box">
-    <div class="overlay-head"><h3>设置</h3><button id="closeSettings" class="ibtn">×</button></div>
+<section id="screenSettings" class="screen hidden">
+  <header class="catalog-hero">
+    <h1>设置</h1>
+    <p class="catalog-sub">通用设置与数据管理</p>
+  </header>
+  <div id="settingsBankInfo" class="muted-line"></div>
+  <div class="settings-card">
     <div class="setting-row"><span>答对自动下一题</span><label class="switch"><input type="checkbox" id="autoNextToggle"><span class="slider"></span></label></div>
     <div class="setting-row"><span>夜间模式</span><label class="switch"><input type="checkbox" id="darkToggle"><span class="slider"></span></label></div>
     <div class="setting-row"><span>字号</span><input type="range" id="fontRange" min="0.85" max="1.5" step="0.05"></div>
@@ -129,8 +137,26 @@
     <div class="setting-row"><span>更新记录</span><button id="btnChangelog" class="btn ghost sm">查看</button></div>
     <input type="file" id="restoreFile" accept="application/json,.json" hidden>
   </div>
+</section>
+
+<!-- 底部导航 -->
+<nav id="tabbar" class="tabbar">
+  <button class="tab-btn on" data-tab="bank"><b>📚</b>刷题</button>
+  <button class="tab-btn" data-tab="docs"><b>📄</b>资料</button>
+  <button class="tab-btn" data-tab="redeem"><b>🎁</b>兑换</button>
+  <button class="tab-btn" data-tab="settings"><b>⚙</b>设置</button>
+</nav>
+
+<!-- 答题卡 -->
+<div id="cardOverlay" class="overlay hidden">
+  <div class="overlay-box">
+    <div class="overlay-head"><h3>答题卡</h3><button id="closeCard" class="ibtn">×</button></div>
+    <div id="cardGrid" class="card-grid"></div>
+    <div class="legend"><span class="lg right">答对</span><span class="lg wrong">答错</span><span class="lg done">已选</span><span class="lg">未答</span></div>
+    <button id="btnSubmitExam" class="btn main hidden">交卷</button>
+  </div>
 </div>
 
-<script src="app.js?v=20261223a"></script>
+<script src="app.js?v=20261222b"></script>
 </body>
 </html>

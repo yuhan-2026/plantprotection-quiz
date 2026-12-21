@@ -18,7 +18,7 @@ function saveDB(){const json=JSON.stringify(DB);try{localStorage.setItem(LS_DATA
 function bs(id){if(!DB.banks[id])DB.banks[id]={results:{},wrong:[],fav:[],notes:{},lastPos:{},doneAt:{},wrongCnt:{},srs:{}};const b=DB.banks[id];
   b.results=b.results||{};b.wrong=b.wrong||[];b.fav=b.fav||[];b.notes=b.notes||{};b.lastPos=b.lastPos||{};b.doneAt=b.doneAt||{};b.wrongCnt=b.wrongCnt||{};b.srs=b.srs||{};b.myAns=b.myAns||{};return b;}
 
-let CATALOG=[], B=null, S=null, timerId=null;
+let CATALOG=[], DOCS=[], B=null, S=null, timerId=null;
 // 题库版本弹窗：管理员每次上传题库把 index.json 的 banksVersion +1，用户这边就会提示更新
 const LS_BANKVER="quizstore_bankver";
 // 题库缓存：每个题库单独一份，离线也能打开任意已缓存的题库
@@ -66,20 +66,30 @@ function toast(msg){let t=document.getElementById("toast");if(!t){t=document.cre
   t.style.opacity="1";clearTimeout(t._t);t._t=setTimeout(()=>{t.style.opacity="0";},1600);}
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
 
-function showOnly(id){["screenCatalog","screenHome","screenQuiz","screenResult"].forEach(x=>$("#"+x).classList.toggle("hidden",x!==id));window.CURRENT_SCREEN=id;}
+function showOnly(id){["screenCatalog","screenHome","screenQuiz","screenResult","screenDocs","screenRedeem","screenSettings"].forEach(x=>{const el=$("#"+x);if(el)el.classList.toggle("hidden",x!==id);});
+  window.CURRENT_SCREEN=id;
+  const tb=$("#tabbar");if(tb)tb.classList.toggle("hidden",id==="screenQuiz"||id==="screenResult");
+  const tabMap={screenCatalog:"bank",screenHome:"bank",screenDocs:"docs",screenRedeem:"redeem",screenSettings:"settings"};
+  const active=tabMap[id]||"";
+  if(document.querySelectorAll)document.querySelectorAll(".tab-btn").forEach(btn=>btn.classList.toggle("on",btn.dataset.tab===active));}
 // App 壳的返回键调用：能退一屏就退并返回 true，退不了了返回 false 让安卓自己关 App
 window.appBack=function(){const cur=window.CURRENT_SCREEN;
   if(cur==="screenQuiz"){goHome();return true;}
   if(cur==="screenHome"){showCatalog();return true;}
+  if(cur==="screenDocs"||cur==="screenRedeem"||cur==="screenSettings"){showCatalog();return true;}
   if(cur==="screenResult"){goHome();return true;}
   if(document.querySelector(".overlay:not(.hidden)")){document.querySelectorAll(".overlay").forEach(o=>o.classList.add("hidden"));return true;}
   return false;};
 function isCustomBank(id){return CATALOG.some(b=>b.id===id&&b.custom&&!b.docs);}
 
-async function loadCatalog(background){CATALOG=[];
+async function loadCatalog(background){CATALOG=[];DOCS=[];
   try{const idx=await (await fetch("data/banks/index.json?t="+Date.now())).json();
-    (idx.banks||[]).forEach(b=>CATALOG.push({id:b.id,title:b.title,desc:b.desc,price:b.price,file:b.file,docs:b.docs}));
-    checkBanksUpdate(idx.banksVersion);if(background&&window.CURRENT_SCREEN==="screenCatalog")renderCatalog();
+    (idx.banks||[]).forEach(b=>{
+      if(b.docs&&b.docs.length)DOCS.push({title:b.title||"知识点资料",desc:b.desc||"",docs:b.docs});
+      else CATALOG.push({id:b.id,title:b.title,desc:b.desc,price:b.price,file:b.file});});
+    checkBanksUpdate(idx.banksVersion);
+    if(background&&window.CURRENT_SCREEN==="screenCatalog")renderCatalog();
+    if(background&&window.CURRENT_SCREEN==="screenDocs")renderDocs();
   }catch(e){if(!background)toast("网络未就绪，稍后自动重试");setTimeout(()=>loadCatalog(true),1500);}   // 冷启动常撞上网络没起来，重试一次
   DB.custom.forEach(cb=>CATALOG.push({id:cb.id,title:cb.title,questions:cb.questions,custom:true,desc:"自定义导入"}));}
 
@@ -100,14 +110,27 @@ function renderBankSelect(){const sel=$("#bankSelect");if(CATALOG.length<=1){sel
   sel.classList.remove("hidden");sel.innerHTML=CATALOG.map(b=>'<option value="'+b.id+'"'+(B&&b.id===B.bankId?" selected":"")+'>'+escapeHtml(b.title)+'</option>').join("");}
 
 function showCatalog(){showOnly("screenCatalog");renderCatalog();}
-function renderCatalog(){const wrap=$("#catalogList");wrap.innerHTML="";if(!CATALOG.length){wrap.innerHTML='<p style="color:#889">暂无题库</p>';}
+function renderCatalog(){const wrap=$("#catalogList");if(!wrap)return;wrap.innerHTML="";if(!CATALOG.length){wrap.innerHTML='<p style="color:#889">暂无题库</p>';}
   CATALOG.forEach(function(b){const card=document.createElement("div");card.className="bank-card";
-      if(b.docs)card.setAttribute("data-id","zl");
-      card.innerHTML='<div class="bc-head"><h3>'+escapeHtml(b.title)+'</h3>'+(b.docs?b.docs.map(function(d){return '<a class="btn main bc-btn docs-btn" style="width:auto;padding:6px 14px;color:#fff;text-decoration:none;font-size:13px" href="data/docs/'+encodeURIComponent(d.file)+'" download>📄 '+escapeHtml(d.title)+' <span style="opacity:.75;font-weight:400">下载</span></a>';}).join(""):'<span style="font-size:12px;color:#889">题库</span>')+'</div>';
-      card.innerHTML+='<p class="bc-desc">'+escapeHtml(b.desc||"")+'</p>'+
-        (b.docs?"":'<button class="btn main bc-btn">开始刷题</button>');
-      if(!b.docs)card.querySelector(".bc-btn").onclick=function(){enterBank(b.id);};
-      wrap.appendChild(card);});}
+    card.innerHTML='<div class="bc-head"><h3>'+escapeHtml(b.title)+'</h3><span style="font-size:12px;color:#889">题库</span></div>'+
+      '<p class="bc-desc">'+escapeHtml(b.desc||"")+'</p><button class="btn main bc-btn">开始刷题</button>';
+    card.querySelector(".bc-btn").onclick=function(){enterBank(b.id);};
+    wrap.appendChild(card);});}
+function renderDocs(){const wrap=$("#docsList");if(!wrap)return;wrap.innerHTML="";
+  if(!DOCS.length){wrap.innerHTML='<p class="muted-line">暂无知识点资料</p>';return;}
+  DOCS.forEach(function(g){const card=document.createElement("div");card.className="bank-card";
+    card.innerHTML='<div class="bc-head"><h3>'+escapeHtml(g.title)+'</h3><span style="font-size:12px;color:#889">资料</span></div>'+
+      (g.desc?'<p class="bc-desc">'+escapeHtml(g.desc)+'</p>':'')+
+      g.docs.map(function(d){return '<a class="btn main bc-btn docs-btn" style="display:block;margin-top:8px;color:#fff;text-decoration:none;text-align:center" href="data/docs/'+encodeURIComponent(d.file)+'" download>📄 '+escapeHtml(d.title)+' <span style="opacity:.75;font-weight:400">下载</span></a>';}).join("");
+    wrap.appendChild(card);});}
+function renderSettingsInfo(){const el=$("#settingsBankInfo");if(!el)return;
+  el.textContent=B?("当前题库："+B.title+"（导出题目、学习统计、练习记录、错题本、编辑题目作用于当前题库）"):"当前还没有进入题库；导出题目、学习统计、错题本、编辑题目需要先到「刷题」里打开一个题库。";}
+function showTab(tab){
+  if(tab==="bank"){showCatalog();}
+  else if(tab==="docs"){showOnly("screenDocs");renderDocs();}
+  else if(tab==="redeem"){showOnly("screenRedeem");}
+  else if(tab==="settings"){showOnly("screenSettings");applySettings();refreshStorageInfo();renderSettingsInfo();}
+}
 function populateSourceFilter(){const sel=$("#filterSource");const cur=sel.value;
   const srcs=[];B.questions.forEach(q=>{if(q.source&&srcs.indexOf(q.source)<0)srcs.push(q.source);});
   sel.closest("label").classList.toggle("hidden",srcs.length<2);
@@ -354,7 +377,7 @@ function applySettings(){document.body.classList.toggle("dark",!!DB.settings.dar
   $('#darkToggle').checked=!!DB.settings.dark;$('#fontRange').value=DB.settings.font||1.0;
   $('#autoNextToggle').checked=DB.settings.autoNext!==false;}
 
-function exportQuestions(onlyWrong){const st=bs(B.bankId);
+function exportQuestions(onlyWrong){if(!B){toast("先到「刷题」里进入一个题库");return;}const st=bs(B.bankId);
   let qs=onlyWrong?B.questions.filter(q=>st.wrong.includes(q.id)):B.questions.slice();
   if(!qs.length){toast(onlyWrong?"错题本是空的":"题库是空的");return;}
   // 错题：再错 2 次以上的排最前，同一错次内按章节顺序
@@ -448,8 +471,7 @@ function bind(){
   $("#btnCard").onclick=openCard;
   $("#closeCard").onclick=closeCard;
   $("#btnSubmitExam").onclick=()=>submitExam(false);
-  $("#btnSettings").onclick=()=>{$("#settingsOverlay").classList.remove("hidden");applySettings();refreshStorageInfo();};
-  $("#closeSettings").onclick=()=>$("#settingsOverlay").classList.add("hidden");
+  if(document.querySelectorAll)document.querySelectorAll(".tab-btn").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
   $('#darkToggle').onchange=e=>{DB.settings.dark=e.target.checked;saveDB();applySettings();};
   $('#autoNextToggle').onchange=e=>{DB.settings.autoNext=e.target.checked;saveDB();};
   const _ft=$("#filterType"),_fs=$("#filterSource");
@@ -461,10 +483,10 @@ function bind(){
   const _bk=$("#btnBackup");if(_bk)_bk.onclick=exportBackup;
   const _rs=$("#btnRestore");if(_rs)_rs.onclick=()=>{const f=$("#restoreFile");if(f)f.click();};
   const _rf=$("#restoreFile");if(_rf)_rf.onchange=e=>{if(e.target.files&&e.target.files[0])chooseRestoreFile(e.target.files[0]);e.target.value="";};
-  const _st=$("#btnStats");if(_st)_st.onclick=()=>{$("#settingsOverlay").classList.add("hidden");openStats();};
+  const _st=$("#btnStats");if(_st)_st.onclick=()=>openStats();
   const _rn=$("#btnRuns");if(_rn)_rn.onclick=openRuns;
-  const _wb=$("#btnWrongBook");if(_wb)_wb.onclick=()=>{$("#settingsOverlay").classList.add("hidden");openWrongBook();};
-  const _ed=$("#btnEditor");if(_ed)_ed.onclick=()=>{$("#settingsOverlay").classList.add("hidden");openEditor();};
+  const _wb=$("#btnWrongBook");if(_wb)_wb.onclick=()=>openWrongBook();
+  const _ed=$("#btnEditor");if(_ed)_ed.onclick=()=>openEditor();
   const _cl=$("#btnClear");if(_cl)_cl.onclick=clearAllData;
   $("#btnChangelog").onclick=showChangelog;
   $("#searchBtn").onclick=doSearch;

@@ -23,7 +23,7 @@ test("catalogue retry refreshes the visible list",async()=>{
 });
 test("shipped banks have valid ids, answers and supported types",()=>{
  const rt=makeRuntime();let total=0;
- for(const meta of JSON.parse(fs.readFileSync(path.join(ROOT,"data","banks","index.json"),"utf8")).banks){const d=bank(meta.file),ids=new Set();total+=d.questions.length;
+ for(const meta of JSON.parse(fs.readFileSync(path.join(ROOT,"data","banks","index.json"),"utf8")).banks){if(meta.docs||!meta.file)continue;const d=bank(meta.file),ids=new Set();total+=d.questions.length;
   for(const q of d.questions){assert.ok(q.id,"missing id in "+meta.file);assert.ok(!ids.has(q.id),"duplicate id "+q.id);ids.add(q.id);assert.ok(q.stem,"empty stem "+q.id);assert.ok(["single","multiple","judge","fill","short"].includes(q.type),"unsupported type "+q.type);
    if(["single","multiple","judge"].includes(q.type)){rt.ctx.q=q;assert.equal(ev(rt,"normAnswer(q).bad"),null,"bad answer "+q.id);assert.ok(q.options.length>=2,"too few options "+q.id);}}
  }
@@ -38,16 +38,16 @@ test("chapter groups use question source and sort natural lecture order",()=>{
  const rt=makeRuntime();ev(rt,'B={bankId:"x",title:"x",questions:[{id:"a",source:"第十六讲 全面从严治党",stem:"a"},{id:"b",source:"第二讲 总任务",stem:"b"},{id:"c",source:"第一讲 飞跃",stem:"c"},{id:"d",source:"第十讲 民生",stem:"d"}]}');
  assert.deepEqual(Array.from(ev(rt,"chapterList()")),["第一讲","第二讲","第十讲","第十六讲"]);assert.equal(ev(rt,"questionGroup(B.questions[2])"),"第一讲");
 });
-test("every shipped bank has chapter groups",()=>{const rt=makeRuntime();for(const meta of JSON.parse(fs.readFileSync(path.join(ROOT,"data","banks","index.json"),"utf8")).banks){ev(rt,"B="+JSON.stringify({bankId:meta.id,title:meta.title,questions:bank(meta.file).questions})+";");const list=ev(rt,"chapterList()");assert.ok(list.length>0,meta.file);assert.ok(list.every(Boolean),meta.file);}});
+test("every shipped bank has chapter groups",()=>{const rt=makeRuntime();for(const meta of JSON.parse(fs.readFileSync(path.join(ROOT,"data","banks","index.json"),"utf8")).banks){if(meta.docs||!meta.file)continue;ev(rt,"B="+JSON.stringify({bankId:meta.id,title:meta.title,questions:bank(meta.file).questions})+";");const list=ev(rt,"chapterList()");assert.ok(list.length>0,meta.file);assert.ok(list.every(Boolean),meta.file);}});
 test("normal answer formats normalize",()=>{const rt=makeRuntime();for(const [input,expected] of [["A、C",[0,2]],["(B)",[1]],["A-D",[0,1,2,3]],["全选",[0,1,2,3]],["T",[0]]]){ev(rt,'q={type:'+JSON.stringify(input==="T"?"judge":"multiple")+',options:["甲","乙","丙","丁"],answer:'+JSON.stringify(input)+'}');assert.equal(ev(rt,"normAnswer(q).bad"),null,input);assert.deepEqual(Array.from(ev(rt,"q.answer")),expected,input);}});
 test("wrong answers stay until three consecutive reviews",()=>{const rt=makeRuntime();ev(rt,'DB=defaultDB();B={bankId:"b",title:"b",questions:[{id:"q",type:"single",stem:"s",options:["a","b"],answer:[0]}]};S={bankId:"b",list:B.questions.slice(),idx:0,mode:"sequence",picked:[[1]],status:[null],showAnswer:false,exam:null};q=B.questions[0]');ev(rt,"updateResult(q,false)");assert.ok(ev(rt,"bs('b').wrong.includes('q')"));assert.equal(ev(rt,"bs('b').wrongCnt.q"),1);for(let i=0;i<2;i++){ev(rt,"updateResult(q,true)");assert.ok(ev(rt,"bs('b').wrong.includes('q')"));}ev(rt,"updateResult(q,true)");assert.ok(!ev(rt,"bs('b').wrong.includes('q')"));assert.equal(ev(rt,"bs('b').srs.q"),undefined);ev(rt,"updateResult(q,true)");assert.ok(!ev(rt,"bs('b').wrong.includes('q')"));});
-test("catalogue and every data file load",async()=>{const rt=makeRuntime();await ev(rt,"loadCatalog().then(()=>CATALOG)");const c=ev(rt,"CATALOG");assert.equal(c.length,5);for(const meta of c){await ev(rt,"enterBank("+JSON.stringify(meta.id)+")");assert.equal(ev(rt,"B.bankId"),meta.id);assert.ok(ev(rt,"B.questions.length")>0);}});
+test("catalogue and every data file load",async()=>{const rt=makeRuntime();await ev(rt,"loadCatalog().then(()=>CATALOG)");const c=ev(rt,"CATALOG");assert.equal(c.length,5);assert.equal(ev(rt,"DOCS.length"),1);for(const meta of c){await ev(rt,"enterBank("+JSON.stringify(meta.id)+")");assert.equal(ev(rt,"B.bankId"),meta.id);assert.ok(ev(rt,"B.questions.length")>0);}});
 
 test("site files and release metadata are internally consistent",()=>{
  const html=fs.readFileSync(path.join(ROOT,"index.html"),"utf8");
- assert.match(html,/app\.js\?v=\d+a/);assert.match(html,/style\.css\?v=\d+a/);
+ assert.match(html,/app\.js\?v=\d+[a-z]/);assert.match(html,/style\.css\?v=\d+[a-z]/);
  const idx=JSON.parse(fs.readFileSync(path.join(ROOT,"data","banks","index.json"),"utf8"));
- for(const b of idx.banks){assert.ok(fs.existsSync(path.join(ROOT,"data","banks",b.file)),b.file);const d=bank(b.file);assert.equal(d.bankId,b.id,"bankId mismatch "+b.file);}
+ for(const b of idx.banks){if(b.docs||!b.file)continue;assert.ok(fs.existsSync(path.join(ROOT,"data","banks",b.file)),b.file);const d=bank(b.file);assert.equal(d.bankId,b.id,"bankId mismatch "+b.file);}
  const log=JSON.parse(fs.readFileSync(path.join(ROOT,"data","changelog.json"),"utf8")).entries;
  assert.ok(log.length>=5);assert.ok(log[0].date>="2026-12-19");assert.ok(log[0].notes.length>=4);
  assert.ok(fs.existsSync(path.join(ROOT,"sw.js")));assert.match(fs.readFileSync(path.join(ROOT,"sw.js"),"utf8"),/yuhan-shell-v1/);
@@ -55,6 +55,7 @@ test("site files and release metadata are internally consistent",()=>{
 });
 test("all shipped fill and short answers are non-empty strings",()=>{
  for(const meta of JSON.parse(fs.readFileSync(path.join(ROOT,"data","banks","index.json"),"utf8")).banks){
+  if(meta.docs||!meta.file)continue;
   for(const q of bank(meta.file).questions){if(q.type==="fill"||q.type==="short")assert.ok(typeof q.answer==="string"&&q.answer.trim(),q.id);}
  }
 });
@@ -105,4 +106,11 @@ test("subjective Enter does not call option grading",()=>{
  ev(rt,'bindKeys()');
  rt._k({key:"Enter",target:{tagName:"DIV"},preventDefault(){},ctrlKey:false,metaKey:false,altKey:false,isComposing:false});
  assert.equal(called,0);
+});
+
+test("bottom tabs switch screens without bank loaded",()=>{
+ const rt=makeRuntime();ev(rt,'DB=defaultDB();showTab("docs")');assert.equal(ev(rt,"window.CURRENT_SCREEN"),"screenDocs");
+ ev(rt,'showTab("redeem")');assert.equal(ev(rt,"window.CURRENT_SCREEN"),"screenRedeem");
+ ev(rt,'showTab("settings")');assert.equal(ev(rt,"window.CURRENT_SCREEN"),"screenSettings");
+ ev(rt,'showTab("bank")');assert.equal(ev(rt,"window.CURRENT_SCREEN"),"screenCatalog");
 });

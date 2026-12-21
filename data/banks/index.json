@@ -34,7 +34,18 @@
    "desc": "导论 + 17 章 + 模拟卷一/二 · 827 题",
    "price": 990,
    "file": "xsxdaolun.json"
+  },
+  {
+   "id": "zl",
+   "title": "植物保护学·知识点资料",
+   "desc": "电子知识点资料 · 可下载（1 份）",
+   "docs": [
+    {
+     "title": "植物保护学-病理学重点问题答案总结_紧凑版",
+     "file": "植物保护学-病理学重点问题答案总结_紧凑版.docx"
+    }
+   ]
   }
  ],
- "banksVersion": 8
+ "banksVersion": 9
 }
