@@ -562,7 +562,7 @@ async function showChangelog(){
 }
 
 // ---------- 管理员模式（仅自己可编辑题目） ----------
-const LS_ADMIN="quizstore_admin", ADMIN_HASH="ff07b88cf025570b38137e06c323dcddc7eb1f3cbd61f6888e647e813cda36f8";
+const LS_ADMIN="quizstore_admin", ADMIN_HASH="d35602949aaa6b1fb66dc6e5940206967b0bfee6e4c18c91f0b1c5bdfe8c9794";
 function sha256hex(str){const buf=new TextEncoder().encode(str);
   if(window.crypto&&crypto.subtle&&crypto.subtle.digest)
     return crypto.subtle.digest("SHA-256",buf).then(b=>Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,"0")).join(""));
