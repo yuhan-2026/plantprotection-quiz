@@ -131,7 +131,7 @@ function renderDocs(){const wrap=$("#docsList");if(!wrap)return;wrap.innerHTML="
       a.addEventListener("click",function(ev){
         if(window.AppShell){
           if(typeof window.AppShell.openUrl==="function"){ev.preventDefault();try{window.AppShell.openUrl(a.href);}catch(e){}}
-          else{ev.preventDefault();toast("当前 App 版本过旧，请更新到 3.1 后再下载资料");}
+          else{ev.preventDefault();showLinkHelp(a.href,"下载资料","当前 App 版本过旧，没法自动跳到浏览器。请复制链接到手机浏览器打开下载；或更新 App 到 3.1 后直接下载。");}
         }
       });
     });
@@ -535,21 +535,38 @@ const LS_APKSEEN="quizstore_apkseen", LS_APKSNOOZE="quizstore_apksnooze";
 function currentAppVersion(){try{if(window.AppShell&&window.AppShell.version)return String(window.AppShell.version());}catch(e){}return "";}
 async function fetchApkInfo(){try{return await (await fetch("data/apk.json?t="+Date.now(),{cache:"no-store"})).json();}catch(e){return null;}}
 function snoozeApk(ver){try{localStorage.setItem(LS_APKSNOOZE,JSON.stringify({v:ver,until:Date.now()+12*3600*1000}));}catch(e){}}
+function apkDirectUrl(ver){return new URL("Yuhan-v"+(ver||"")+".apk",location.href).href;}
 function showAppUpdateDialog(d,cur,manual){
   const latest=d.versionName||"";
   const same=cur&&latest&&cmpVer(latest,cur)<=0;
+  const hasOpen=!!(window.AppShell&&typeof window.AppShell.openUrl==="function");
+  const dlPage=new URL("download.html",location.href).href;
+  const apkUrl=apkDirectUrl(latest);
+  let action="";
+  if(same)action="";
+  else if(cur&&!hasOpen){
+    action='<p class="muted-line">当前 App 版本过旧，没法自动跳到浏览器。请复制下面的下载链接，粘贴到手机浏览器（Chrome / 系统浏览器）打开下载安装。</p>'+
+      '<button class="btn main" id="apkCopy" style="width:100%">复制下载链接</button>'+
+      '<p class="muted-line" style="word-break:break-all;user-select:all;-webkit-user-select:all">'+escapeHtml(apkUrl)+'</p>';
+  }else{
+    action='<a class="btn main" id="apkGo" style="display:block;text-align:center;text-decoration:none;color:#fff" href="download.html">去下载新版本</a>';
+  }
   const ov=document.createElement("div");ov.className="overlay";
   ov.innerHTML='<div class="overlay-box"><div class="overlay-head"><h3>'+(same?"已是最新版 v"+escapeHtml(cur):"发现新版本 v"+escapeHtml(latest||""))+'</h3><button class="ibtn" id="apkClose">×</button></div>'+
     '<p style="margin:0 0 8px;color:#667;font-size:13px">'+(cur?"当前 App 版本 v"+escapeHtml(cur):"当前是网页版（浏览器打开）")+' · 最新 v'+escapeHtml(latest||"")+' · '+escapeHtml(d.date||"")+'</p>'+
     '<ul style="margin:0 0 16px;padding-left:18px;font-size:14px;line-height:1.8">'+
-    (d.notes||[]).map(n=>"<li>"+escapeHtml(n)+"</li>").join("")+'</ul>'+
-    (same?'':'<a class="btn main" style="display:block;text-align:center;text-decoration:none;color:#fff" href="download.html">去下载新版本</a>')+
+    (d.notes||[]).map(n=>"<li>"+escapeHtml(n)+"</li>").join("")+'</ul>'+action+
     '<button class="btn ghost" style="width:100%;margin-top:10px" id="apkLater">'+(same?"关闭":"以后再说")+'</button></div>';
   document.body.appendChild(ov);
   const close=()=>{if(!manual&&!same&&latest)snoozeApk(latest);ov.remove();};
   ov.querySelector("#apkClose").onclick=close;
   ov.querySelector("#apkLater").onclick=close;
-  const a=ov.querySelector("a");if(a)a.onclick=()=>{if(!manual&&latest)snoozeApk(latest);ov.remove();};
+  const go=ov.querySelector("#apkGo");
+  if(go)go.onclick=(e)=>{
+    if(window.AppShell&&typeof window.AppShell.openUrl==="function"){e.preventDefault();try{window.AppShell.openUrl(dlPage);}catch(err){}if(!manual&&latest)snoozeApk(latest);ov.remove();}
+  };
+  const cp=ov.querySelector("#apkCopy");
+  if(cp)cp.onclick=()=>copyText(apkUrl).then(ok=>toast(ok?"下载链接已复制，请到手机浏览器粘贴打开":"复制失败，请长按链接手动复制"));
 }
 async function checkApkUpdate(){
   const cur=currentAppVersion();if(!cur)return;
@@ -623,6 +640,18 @@ function requireAdmin(cb){
 function toggleAdmin(){
   if(isAdmin()){try{localStorage.removeItem(LS_ADMIN);}catch(e){}updateAdminUI();toast("已退出管理员模式");}
   else requireAdmin(()=>toast("管理员已登录"));
+}
+
+function showLinkHelp(url, title, tip){
+  const ov=document.createElement("div");ov.className="overlay";
+  ov.innerHTML='<div class="overlay-box"><div class="overlay-head"><h3>'+escapeHtml(title||"请在浏览器打开")+'</h3><button class="ibtn" id="lhClose">×</button></div>'+
+    '<p class="muted-line">'+escapeHtml(tip||"当前 App 版本无法自动跳到浏览器。请复制下面的链接，粘贴到手机浏览器（Chrome / 系统浏览器）打开。")+'</p>'+
+    '<p class="muted-line" style="word-break:break-all;user-select:all;-webkit-user-select:all">'+escapeHtml(url)+'</p>'+
+    '<div class="ed-actions"><button class="btn main sm" id="lhCopy">复制链接</button><button class="btn ghost sm" id="lhOk">关闭</button></div></div>';
+  document.body.appendChild(ov);
+  const close=()=>ov.remove();
+  ov.querySelector("#lhClose").onclick=close;ov.querySelector("#lhOk").onclick=close;
+  ov.querySelector("#lhCopy").onclick=()=>copyText(url).then(ok=>toast(ok?"链接已复制，请到浏览器粘贴打开":"复制失败，请长按链接手动复制"));
 }
 
 // ---------- 通用确认框 ----------

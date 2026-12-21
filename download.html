@@ -78,5 +78,49 @@ fetch("data/apk.json?t="+Date.now()).then(r=>r.json()).then(d=>{
     "<b>本次更新（v"+v+"）</b><br>"+d.notes.map(n=>"· "+n).join("<br>");
 }).catch(()=>{}); // 读不到就用上面的兜底文案，下载链接仍然可用
 </script>
+<script>
+// App 内打开时：有原生桥就交给系统浏览器下载；没有（旧版 WebView）就给出可复制链接
+(function(){
+  var APK = "Yuhan-v3.1.apk";
+  var absApk = new URL(APK, location.href).href;
+  var hasOpen = !!(window.AppShell && typeof window.AppShell.openUrl === "function");
+  var dl = document.getElementById("dl");
+  if (dl && hasOpen) {
+    dl.addEventListener("click", function(e){
+      e.preventDefault();
+      try { window.AppShell.openUrl(absApk); } catch (err) {}
+    });
+  }
+  var ua = navigator.userAgent || "";
+  var inWebView = /; wv\)/.test(ua) || (/Android/.test(ua) && /Version\//.test(ua) && !/Chrome\//.test(ua));
+  if (window.AppShell || inWebView) {
+    var box = document.createElement("div");
+    box.className = "tip";
+    box.style.marginTop = "14px";
+    box.innerHTML = "<b>在 App 内打不开？</b><br>" +
+      (hasOpen ? "点上面的下载按钮会自动交给浏览器下载。" : "当前 App 版本没办法自动跳浏览器：请点下面按钮复制链接，粘贴到手机浏览器（Chrome / 系统浏览器）打开下载；也可以在浏览器里手动输入地址。") +
+      "<br><button id='copyApkLink' style='margin-top:8px;padding:8px 14px;border:none;border-radius:9px;background:#1f6f43;color:#fff;font-size:14px;cursor:pointer'>复制下载链接</button>" +
+      "<div style='margin-top:8px;word-break:break-all;user-select:all;-webkit-user-select:all;font-size:12px' id='apkLinkText'></div>";
+    var card = document.querySelector(".card");
+    card.appendChild(box);
+    var linkText = document.getElementById("apkLinkText");
+    linkText.textContent = absApk;
+    document.getElementById("copyApkLink").onclick = function(){
+      var ok = false;
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = absApk; ta.style.cssText = "position:fixed;left:-9999px;top:0";
+        document.body.appendChild(ta); ta.focus(); ta.select();
+        ok = document.execCommand("copy"); ta.remove();
+      } catch (e) {}
+      if (!ok && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(absApk).then(function(){ alert("下载链接已复制"); });
+      } else {
+        alert(ok ? "下载链接已复制，请到手机浏览器粘贴打开" : "复制失败，请长按下方链接手动复制");
+      }
+    };
+  }
+})();
+</script>
 </body>
 </html>
