@@ -27,7 +27,7 @@ test("shipped banks have valid ids, answers and supported types",()=>{
   for(const q of d.questions){assert.ok(q.id,"missing id in "+meta.file);assert.ok(!ids.has(q.id),"duplicate id "+q.id);ids.add(q.id);assert.ok(q.stem,"empty stem "+q.id);assert.ok(["single","multiple","judge","fill","short"].includes(q.type),"unsupported type "+q.type);
    if(["single","multiple","judge"].includes(q.type)){rt.ctx.q=q;assert.equal(ev(rt,"normAnswer(q).bad"),null,"bad answer "+q.id);assert.ok(q.options.length>=2,"too few options "+q.id);}}
  }
- assert.equal(total,1977);
+ assert.equal(total,2804);
 });
 test("short answers render, self-grade and persist",()=>{
  const rt=makeRuntime();ev(rt,'DB=defaultDB();B={bankId:"trfl",title:"土壤肥料学",questions:[{id:"s1",type:"short",stem:"[名词解释] 土壤",answer:"土壤定义",source:"土壤肥料学"}]};S={bankId:"trfl",list:B.questions.slice(),idx:0,mode:"sequence",picked:[null],status:[null],showAnswer:false,exam:null};bs("trfl").notes.s1="我的笔记";');ev(rt,"renderQ()");
@@ -41,7 +41,7 @@ test("chapter groups use question source and sort natural lecture order",()=>{
 test("every shipped bank has chapter groups",()=>{const rt=makeRuntime();for(const meta of JSON.parse(fs.readFileSync(path.join(ROOT,"data","banks","index.json"),"utf8")).banks){ev(rt,"B="+JSON.stringify({bankId:meta.id,title:meta.title,questions:bank(meta.file).questions})+";");const list=ev(rt,"chapterList()");assert.ok(list.length>0,meta.file);assert.ok(list.every(Boolean),meta.file);}});
 test("normal answer formats normalize",()=>{const rt=makeRuntime();for(const [input,expected] of [["A、C",[0,2]],["(B)",[1]],["A-D",[0,1,2,3]],["全选",[0,1,2,3]],["T",[0]]]){ev(rt,'q={type:'+JSON.stringify(input==="T"?"judge":"multiple")+',options:["甲","乙","丙","丁"],answer:'+JSON.stringify(input)+'}');assert.equal(ev(rt,"normAnswer(q).bad"),null,input);assert.deepEqual(Array.from(ev(rt,"q.answer")),expected,input);}});
 test("wrong answers stay until three consecutive reviews",()=>{const rt=makeRuntime();ev(rt,'DB=defaultDB();B={bankId:"b",title:"b",questions:[{id:"q",type:"single",stem:"s",options:["a","b"],answer:[0]}]};S={bankId:"b",list:B.questions.slice(),idx:0,mode:"sequence",picked:[[1]],status:[null],showAnswer:false,exam:null};q=B.questions[0]');ev(rt,"updateResult(q,false)");assert.ok(ev(rt,"bs('b').wrong.includes('q')"));assert.equal(ev(rt,"bs('b').wrongCnt.q"),1);for(let i=0;i<2;i++){ev(rt,"updateResult(q,true)");assert.ok(ev(rt,"bs('b').wrong.includes('q')"));}ev(rt,"updateResult(q,true)");assert.ok(!ev(rt,"bs('b').wrong.includes('q')"));assert.equal(ev(rt,"bs('b').srs.q"),undefined);ev(rt,"updateResult(q,true)");assert.ok(!ev(rt,"bs('b').wrong.includes('q')"));});
-test("catalogue and every data file load",async()=>{const rt=makeRuntime();await ev(rt,"loadCatalog().then(()=>CATALOG)");const c=ev(rt,"CATALOG");assert.equal(c.length,4);for(const meta of c){await ev(rt,"enterBank("+JSON.stringify(meta.id)+")");assert.equal(ev(rt,"B.bankId"),meta.id);assert.ok(ev(rt,"B.questions.length")>0);}});
+test("catalogue and every data file load",async()=>{const rt=makeRuntime();await ev(rt,"loadCatalog().then(()=>CATALOG)");const c=ev(rt,"CATALOG");assert.equal(c.length,5);for(const meta of c){await ev(rt,"enterBank("+JSON.stringify(meta.id)+")");assert.equal(ev(rt,"B.bankId"),meta.id);assert.ok(ev(rt,"B.questions.length")>0);}});
 
 test("site files and release metadata are internally consistent",()=>{
  const html=fs.readFileSync(path.join(ROOT,"index.html"),"utf8");
@@ -57,4 +57,32 @@ test("all shipped fill and short answers are non-empty strings",()=>{
  for(const meta of JSON.parse(fs.readFileSync(path.join(ROOT,"data","banks","index.json"),"utf8")).banks){
   for(const q of bank(meta.file).questions){if(q.type==="fill"||q.type==="short")assert.ok(typeof q.answer==="string"&&q.answer.trim(),q.id);}
  }
+});
+
+test("per-bank cache stores each bank independently",()=>{
+ const rt=makeRuntime();ev(rt,'DB=defaultDB();bankCachePut("a",{bankId:"a",questions:[{id:"1"}]});bankCachePut("b",{bankId:"b",questions:[{id:"2"}]});');
+ assert.equal(ev(rt,'bankCacheGet("a").data.questions[0].id'),"1");
+ assert.equal(ev(rt,'bankCacheGet("b").data.questions[0].id'),"2");
+ assert.deepEqual(Array.from(ev(rt,'bankCacheIds()')),["a","b"]);
+});
+test("question edits override and can be reset",()=>{
+ const rt=makeRuntime();ev(rt,'DB=defaultDB();DB.edits={x:{q1:{stem:"新题干",options:["甲","乙"],answer:[1]}}};B=makeBank("x","t",[{id:"q1",type:"single",stem:"旧题干",options:["a","b"],answer:[0]}]);');
+ assert.equal(ev(rt,"B.questions[0].stem"),"新题干");
+ assert.deepEqual(Array.from(ev(rt,"B.questions[0].answer")),[1]);
+ ev(rt,'DB.edits={};B=makeBank("x","t",[{id:"q1",type:"single",stem:"旧题干",options:["a","b"],answer:[0]}]);');
+ assert.equal(ev(rt,"B.questions[0].stem"),"旧题干");
+});
+test("backup merge keeps local progress and adds missing",()=>{
+ const rt=makeRuntime();ev(rt,'DB=defaultDB();DB.banks.b={results:{q1:"right",q2:"wrong"},wrong:["q2"],fav:["q3"],notes:{q1:"本机"},lastPos:{},doneAt:{},wrongCnt:{q2:1},srs:{},myAns:{}};');
+ const merged=ev(rt,'mergeBackup(DB,{settings:{dark:true},banks:{b:{results:{q1:"wrong",q2:"wrong",q3:"right"},notes:{q1:"备份",q4:"新笔记"},wrong:["q9"],fav:["q3","q4"],lastPos:{sequence:3},doneAt:{},wrongCnt:{q2:5,q9:2},srs:{},myAns:{q1:"我的作答"}},c:{results:{q1:"right"},wrong:[],fav:[],notes:{},lastPos:{},doneAt:{},wrongCnt:{},srs:{},myAns:{}}},edits:{x:{q1:{stem:"改"}}},runs:[{id:"r1",at:10,bankId:"b",mode:"exam",done:1,right:1,total:1}]})');
+ assert.equal(merged.banks.b.results.q1,"right");
+ assert.equal(merged.banks.b.results.q3,"right");
+ assert.equal(merged.banks.b.notes.q1,"本机");
+ assert.equal(merged.banks.b.notes.q4,"新笔记");
+ assert.ok(merged.banks.b.wrong.includes("q9"));
+ assert.equal(merged.banks.b.wrongCnt.q2,5);
+ assert.equal(merged.banks.b.lastPos.sequence,3);
+ assert.ok(merged.banks.c);
+ assert.equal(merged.runs.length,1);
+ assert.equal(merged.edits.x.q1.stem,"改");
 });
