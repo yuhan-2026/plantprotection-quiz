@@ -127,6 +127,14 @@ function renderDocs(){const wrap=$("#docsList");if(!wrap)return;wrap.innerHTML="
     card.innerHTML='<div class="bc-head"><h3>'+escapeHtml(g.title)+'</h3><span style="font-size:12px;color:#889">资料</span></div>'+
       (g.desc?'<p class="bc-desc">'+escapeHtml(g.desc)+'</p>':'')+
       g.docs.map(function(d){return '<a class="btn main bc-btn docs-btn" style="display:block;margin-top:8px;color:#fff;text-decoration:none;text-align:center" href="data/docs/'+encodeURIComponent(d.file)+'" download>📄 '+escapeHtml(d.title)+' <span style="opacity:.75;font-weight:400">下载</span></a>';}).join("");
+    Array.from(card.querySelectorAll("a.docs-btn")).forEach(function(a){
+      a.addEventListener("click",function(ev){
+        if(window.AppShell){
+          if(typeof window.AppShell.openUrl==="function"){ev.preventDefault();try{window.AppShell.openUrl(a.href);}catch(e){}}
+          else{ev.preventDefault();toast("当前 App 版本过旧，请更新到 3.1 后再下载资料");}
+        }
+      });
+    });
     wrap.appendChild(card);});}
 function renderSettingsInfo(){const el=$("#settingsBankInfo");if(!el)return;
   el.textContent=B?("当前题库："+B.title+"（导出题目、学习统计、练习记录、错题本、编辑题目作用于当前题库）"):"当前还没有进入题库；导出题目、学习统计、错题本、编辑题目需要先到「刷题」里打开一个题库。";}
