@@ -501,6 +501,7 @@ function bind(){
   const _wb=$("#btnWrongBook");if(_wb)_wb.onclick=()=>openWrongBook();
   const _ed=$("#btnEditor");if(_ed)_ed.onclick=()=>requireAdmin(()=>openEditor());
   const _ad=$("#btnAdmin");if(_ad)_ad.onclick=toggleAdmin;
+  const _au=$("#btnAppUpdate");if(_au)_au.onclick=openAppUpdate;
   const _sh=$("#btnShare");if(_sh)_sh.onclick=()=>{
     const url=new URL("download.html",location.href).href;
     copyText(url).then(ok=>toast(ok?"下载链接已复制":"复制失败，请手动复制："+url));
@@ -529,27 +530,41 @@ async function init(){
   checkApkUpdate();
 }
 
-// App 版本更新提示：壳把 versionName 注入成 window.APP_VERSION；纯浏览器打开时没有，就不提示
-const LS_APKSEEN="quizstore_apkseen";
-async function checkApkUpdate(){
-  // 壳注入的原生接口；纯浏览器打开时没有 AppShell，就不提示下载 App
-  let cur="";try{if(window.AppShell&&window.AppShell.version)cur=String(window.AppShell.version());}catch(e){}
-  if(!cur)return;
-  if(localStorage.getItem(LS_APKSEEN)===cur)return;   // 当前版本已提醒过看新版
-  let d;try{d=await (await fetch("data/apk.json?t="+Date.now(),{cache:"no-store"})).json();}catch(e){return;}
+// App 版本更新提示：壳把 versionName 注入成 window.AppShell.version()；纯浏览器打开时不弹
+const LS_APKSEEN="quizstore_apkseen", LS_APKSNOOZE="quizstore_apksnooze";
+function currentAppVersion(){try{if(window.AppShell&&window.AppShell.version)return String(window.AppShell.version());}catch(e){}return "";}
+async function fetchApkInfo(){try{return await (await fetch("data/apk.json?t="+Date.now(),{cache:"no-store"})).json();}catch(e){return null;}}
+function snoozeApk(ver){try{localStorage.setItem(LS_APKSNOOZE,JSON.stringify({v:ver,until:Date.now()+12*3600*1000}));}catch(e){}}
+function showAppUpdateDialog(d,cur,manual){
   const latest=d.versionName||"";
-  if(!latest||cmpVer(latest,cur)<=0)return;            // 已是最新
+  const same=cur&&latest&&cmpVer(latest,cur)<=0;
   const ov=document.createElement("div");ov.className="overlay";
-  ov.innerHTML='<div class="overlay-box"><div class="overlay-head"><h3>发现新版本 v'+escapeHtml(latest)+'</h3></div>'+
-    '<p style="margin:0 0 8px;color:#667;font-size:13px">当前 v'+escapeHtml(cur)+' · '+escapeHtml(d.date||"")+'</p>'+
+  ov.innerHTML='<div class="overlay-box"><div class="overlay-head"><h3>'+(same?"已是最新版 v"+escapeHtml(cur):"发现新版本 v"+escapeHtml(latest||""))+'</h3><button class="ibtn" id="apkClose">×</button></div>'+
+    '<p style="margin:0 0 8px;color:#667;font-size:13px">'+(cur?"当前 App 版本 v"+escapeHtml(cur):"当前是网页版（浏览器打开）")+' · 最新 v'+escapeHtml(latest||"")+' · '+escapeHtml(d.date||"")+'</p>'+
     '<ul style="margin:0 0 16px;padding-left:18px;font-size:14px;line-height:1.8">'+
     (d.notes||[]).map(n=>"<li>"+escapeHtml(n)+"</li>").join("")+'</ul>'+
-    '<a class="btn main" style="display:block;text-align:center;text-decoration:none;color:#fff" href="download.html">去下载新版本</a>'+
-    '<button class="btn ghost" style="width:100%;margin-top:10px" id="apkLater">以后再说</button></div>';
+    (same?'':'<a class="btn main" style="display:block;text-align:center;text-decoration:none;color:#fff" href="download.html">去下载新版本</a>')+
+    '<button class="btn ghost" style="width:100%;margin-top:10px" id="apkLater">'+(same?"关闭":"以后再说")+'</button></div>';
   document.body.appendChild(ov);
-  ov.querySelector("#apkLater").onclick=()=>{localStorage.setItem(LS_APKSEEN,cur);ov.remove();};
-  // 打开下载页即视为看过，不再重复提醒（避免每次进 App 都弹）
-  ov.querySelector("a").onclick=()=>{localStorage.setItem(LS_APKSEEN,cur);ov.remove();};
+  const close=()=>{if(!manual&&!same&&latest)snoozeApk(latest);ov.remove();};
+  ov.querySelector("#apkClose").onclick=close;
+  ov.querySelector("#apkLater").onclick=close;
+  const a=ov.querySelector("a");if(a)a.onclick=()=>{if(!manual&&latest)snoozeApk(latest);ov.remove();};
+}
+async function checkApkUpdate(){
+  const cur=currentAppVersion();if(!cur)return;
+  const d=await fetchApkInfo();if(!d)return;
+  const latest=d.versionName||"";
+  if(!latest||cmpVer(latest,cur)<=0)return;
+  try{const s=JSON.parse(localStorage.getItem(LS_APKSNOOZE)||"null");if(s&&s.v===latest&&s.until>Date.now())return;}catch(e){}
+  localStorage.removeItem(LS_APKSEEN);   // 清掉旧版永久跳过标记，让之前点过「以后再说」的用户重新收到提示
+  showAppUpdateDialog(d,cur,false);
+}
+async function openAppUpdate(){
+  const cur=currentAppVersion();
+  const d=await fetchApkInfo();
+  if(!d){toast("读不到版本信息，请检查网络");return;}
+  showAppUpdateDialog(d,cur,true);
 }
 function cmpVer(a,b){const pa=String(a).split(".").map(Number),pb=String(b).split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){const x=pa[i]||0,y=pb[i]||0;if(x!==y)return x-y;}return 0;}
@@ -674,7 +689,7 @@ function fmtBytes(n){return n>1048576?(n/1048576).toFixed(2)+" MB":n>1024?(n/102
 function refreshStorageInfo(){const el=$("#storageInfo");if(el)el.textContent=fmtBytes(storageBytes());}
 function clearAllData(){
   confirmBox("清除本地数据","会删除全部刷题进度、笔记、收藏、自定义题库和题库缓存，不可恢复。建议先导出备份。","确认清除",()=>{
-    [LS_DATA,"quizstore_unlocked",LS_BANKVER,LS_APKSEEN].forEach(k=>localStorage.removeItem(k));clearBankCaches();
+    [LS_DATA,"quizstore_unlocked",LS_BANKVER,LS_APKSEEN,LS_APKSNOOZE].forEach(k=>localStorage.removeItem(k));clearBankCaches();
     try{location.reload();}catch(e){}
   });
 }
