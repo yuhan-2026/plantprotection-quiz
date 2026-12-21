@@ -27,7 +27,14 @@
    "desc": "第一至第十六讲 · 400 题",
    "price": 990,
    "file": "xinsixiang.json"
+  },
+  {
+   "id": "xsxdaolun",
+   "title": "习思想题库（导论）",
+   "desc": "导论 + 17 章 + 模拟卷一/二 · 827 题",
+   "price": 990,
+   "file": "xsxdaolun.json"
   }
  ],
- "banksVersion": 7
+ "banksVersion": 8
 }
