@@ -61,6 +61,8 @@ async function fetchFresh(bankId,file,title,silent){try{const r=await fetch("dat
   return data;}catch(e){return null;}}
 
 function escapeHtml(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function fallbackCopy(text){try{const ta=document.createElement("textarea");ta.value=text;ta.style.cssText="position:fixed;left:-9999px;top:0";document.body.appendChild(ta);ta.focus();ta.select();const ok=document.execCommand("copy");ta.remove();return ok;}catch(e){return false;}}
+function copyText(text){if(navigator.clipboard&&navigator.clipboard.writeText){return navigator.clipboard.writeText(text).then(()=>true).catch(()=>fallbackCopy(text));}return Promise.resolve(fallbackCopy(text));}
 function toast(msg){let t=document.getElementById("toast");if(!t){t=document.createElement("div");t.id="toast";document.body.appendChild(t);}
   t.textContent=msg;t.style.cssText="position:fixed;left:50%;bottom:60px;transform:translateX(-50%);background:rgba(30,40,35,.92);color:#fff;padding:10px 18px;border-radius:22px;font-size:14px;z-index:99;max-width:80%;text-align:center";
   t.style.opacity="1";clearTimeout(t._t);t._t=setTimeout(()=>{t.style.opacity="0";},1600);}
@@ -491,6 +493,10 @@ function bind(){
   const _wb=$("#btnWrongBook");if(_wb)_wb.onclick=()=>openWrongBook();
   const _ed=$("#btnEditor");if(_ed)_ed.onclick=()=>requireAdmin(()=>openEditor());
   const _ad=$("#btnAdmin");if(_ad)_ad.onclick=toggleAdmin;
+  const _sh=$("#btnShare");if(_sh)_sh.onclick=()=>{
+    const url=new URL("download.html",location.href).href;
+    copyText(url).then(ok=>toast(ok?"下载链接已复制":"复制失败，请手动复制："+url));
+  };
   const _cl=$("#btnClear");if(_cl)_cl.onclick=clearAllData;
   $("#btnChangelog").onclick=showChangelog;
   $("#searchBtn").onclick=doSearch;
