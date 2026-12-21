@@ -86,3 +86,23 @@ test("backup merge keeps local progress and adds missing",()=>{
  assert.equal(merged.runs.length,1);
  assert.equal(merged.edits.x.q1.stem,"改");
 });
+
+test("resume index uses question id and falls back to legacy numeric position",()=>{
+ const rt=makeRuntime();ev(rt,'list=[{id:"a"},{id:"b"},{id:"c"}];st={lastPos:{sequence:"c"}};');
+ assert.equal(ev(rt,'resumeIndex(list,st,"sequence")'),2);
+ ev(rt,'st={lastPos:{sequence:2}};');
+ assert.equal(ev(rt,'resumeIndex(list,st,"sequence")'),2);
+ ev(rt,'st={lastPos:{sequence:"missing"}};');
+ assert.equal(ev(rt,'resumeIndex(list,st,"sequence")'),-1);
+});
+test("subjective Enter does not call option grading",()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();B={bankId:"b",title:"b",questions:[{id:"f1",type:"fill",stem:"简答",answer:"参考答案"}]};S={bankId:"b",list:B.questions,idx:0,mode:"sequence",picked:[null],status:[null],showAnswer:true,exam:null};window.CURRENT_SCREEN="screenQuiz";');
+ let called=0; rt.ctx.gradeCurrent=()=>{called++;};
+ rt.ctx.document.addEventListener=()=>{};
+ // trigger via bindKeys handler capture
+ rt.ctx.document.addEventListener=(evt,fn)=>{rt._k=fn;};
+ ev(rt,'bindKeys()');
+ rt._k({key:"Enter",target:{tagName:"DIV"},preventDefault(){},ctrlKey:false,metaKey:false,altKey:false,isComposing:false});
+ assert.equal(called,0);
+});
