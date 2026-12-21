@@ -73,12 +73,15 @@ function showOnly(id){["screenCatalog","screenHome","screenQuiz","screenResult",
   const active=tabMap[id]||"";
   if(document.querySelectorAll)document.querySelectorAll(".tab-btn").forEach(btn=>btn.classList.toggle("on",btn.dataset.tab===active));}
 // App 壳的返回键调用：能退一屏就退并返回 true，退不了了返回 false 让安卓自己关 App
-window.appBack=function(){const cur=window.CURRENT_SCREEN;
+window.appBack=function(){
+  // 弹层优先：任何弹层打开时，返回键先关弹层，不退出当前板块/题目
+  const open=Array.from(document.querySelectorAll(".overlay")).filter(o=>!o.classList.contains("hidden"));
+  if(open.length){open.forEach(o=>{if(o.id==="cardOverlay")o.classList.add("hidden");else o.remove();});return true;}
+  const cur=window.CURRENT_SCREEN;
   if(cur==="screenQuiz"){goHome();return true;}
   if(cur==="screenHome"){showCatalog();return true;}
   if(cur==="screenDocs"||cur==="screenRedeem"||cur==="screenSettings"){showCatalog();return true;}
   if(cur==="screenResult"){goHome();return true;}
-  if(document.querySelector(".overlay:not(.hidden)")){document.querySelectorAll(".overlay").forEach(o=>o.classList.add("hidden"));return true;}
   return false;};
 function isCustomBank(id){return CATALOG.some(b=>b.id===id&&b.custom&&!b.docs);}
 
@@ -486,7 +489,8 @@ function bind(){
   const _st=$("#btnStats");if(_st)_st.onclick=()=>openStats();
   const _rn=$("#btnRuns");if(_rn)_rn.onclick=openRuns;
   const _wb=$("#btnWrongBook");if(_wb)_wb.onclick=()=>openWrongBook();
-  const _ed=$("#btnEditor");if(_ed)_ed.onclick=()=>openEditor();
+  const _ed=$("#btnEditor");if(_ed)_ed.onclick=()=>requireAdmin(()=>openEditor());
+  const _ad=$("#btnAdmin");if(_ad)_ad.onclick=toggleAdmin;
   const _cl=$("#btnClear");if(_cl)_cl.onclick=clearAllData;
   $("#btnChangelog").onclick=showChangelog;
   $("#searchBtn").onclick=doSearch;
@@ -503,7 +507,7 @@ function bind(){
 }
 
 async function init(){
-  loadDB();applySettings();bind();bindKeys();
+  loadDB();applySettings();bind();bindKeys();updateAdminUI();
   if("serviceWorker" in navigator&&location.protocol==="https:"){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(()=>{});
     if(!window.__swReloaded)navigator.serviceWorker.addEventListener("controllerchange",()=>{if(window.__swReloaded)return;window.__swReloaded=true;location.reload();});}
   await loadCatalog();
@@ -555,6 +559,41 @@ async function showChangelog(){
     '<p style="font-size:12px;color:#889;margin:10px 0 0;line-height:1.6">网页改动打开就是最新，不需要重装 App。</p></div>';
   document.body.appendChild(ov);
   ov.querySelector("#clClose").onclick=()=>ov.remove();
+}
+
+// ---------- 管理员模式（仅自己可编辑题目） ----------
+const LS_ADMIN="quizstore_admin", ADMIN_HASH="ff07b88cf025570b38137e06c323dcddc7eb1f3cbd61f6888e647e813cda36f8";
+function sha256hex(str){const buf=new TextEncoder().encode(str);
+  if(window.crypto&&crypto.subtle&&crypto.subtle.digest)
+    return crypto.subtle.digest("SHA-256",buf).then(b=>Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,"0")).join(""));
+  return Promise.resolve("");}
+function isAdmin(){try{return localStorage.getItem(LS_ADMIN)==="1";}catch(e){return false;}}
+function updateAdminUI(){const b=$("#btnAdmin");if(b)b.textContent=isAdmin()?"已登录（退出）":"未登录";}
+function askAdmin(pw,msgEl,cb){
+  sha256hex(pw||"").then(h=>{
+    if(h===ADMIN_HASH){try{localStorage.setItem(LS_ADMIN,"1");}catch(e){}updateAdminUI();if(msgEl){msgEl.style.color="#1f9d55";msgEl.textContent="登录成功";}cb&&cb();}
+    else{if(msgEl){msgEl.style.color="#d9534f";msgEl.textContent="密码错误";}}
+  });
+}
+function requireAdmin(cb){
+  if(isAdmin()){cb();return;}
+  const ov=document.createElement("div");ov.className="overlay";
+  ov.innerHTML='<div class="overlay-box"><div class="overlay-head"><h3>管理员验证</h3><button class="ibtn" id="adClose">×</button></div>'+
+    '<p class="muted-line">编辑题目仅管理员可用，请输入管理员密码。</p>'+
+    '<input id="adPwd" type="password" class="ed-field" style="width:100%;padding:10px;border:1px solid #dfe6e1;border-radius:9px;font-size:15px" placeholder="管理员密码">'+
+    '<p id="adMsg" class="muted-line" style="min-height:20px"></p>'+
+    '<div class="ed-actions"><button class="btn ghost sm" id="adCancel">取消</button><button class="btn main sm" id="adOk">验证</button></div></div>';
+  document.body.appendChild(ov);
+  const close=()=>ov.remove();
+  const go=()=>{const pw=ov.querySelector("#adPwd").value;
+    askAdmin(pw,ov.querySelector("#adMsg"),()=>{setTimeout(()=>{close();cb();},250);});};
+  ov.querySelector("#adClose").onclick=close;ov.querySelector("#adCancel").onclick=close;ov.querySelector("#adOk").onclick=go;
+  ov.querySelector("#adPwd").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();go();}});
+  try{ov.querySelector("#adPwd").focus();}catch(e){}
+}
+function toggleAdmin(){
+  if(isAdmin()){try{localStorage.removeItem(LS_ADMIN);}catch(e){}updateAdminUI();toast("已退出管理员模式");}
+  else requireAdmin(()=>toast("管理员已登录"));
 }
 
 // ---------- 通用确认框 ----------
@@ -766,7 +805,7 @@ function openDetail(q){
     '<div class="ed-actions"><button class="btn ghost sm" id="dtEdit">编辑本题</button><button class="btn main sm" id="dtOk">知道了</button></div></div>';
   document.body.appendChild(ov);
   const close=()=>ov.remove();ov.querySelector("#dtClose").onclick=close;ov.querySelector("#dtOk").onclick=close;
-  ov.querySelector("#dtEdit").onclick=()=>{close();openEditor(q.id);};
+  ov.querySelector("#dtEdit").onclick=()=>{close();requireAdmin(()=>openEditor(q.id));};
 }
 
 // 键盘快捷键（电脑上刷题）：←/→ 翻页，Enter 确认或下一题，V 显示答案，1-8 选选项。
