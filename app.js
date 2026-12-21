@@ -504,7 +504,8 @@ function bind(){
 
 async function init(){
   loadDB();applySettings();bind();bindKeys();
-  if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(()=>{});
+  if("serviceWorker" in navigator&&location.protocol==="https:"){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(()=>{});
+    if(!window.__swReloaded)navigator.serviceWorker.addEventListener("controllerchange",()=>{if(window.__swReloaded)return;window.__swReloaded=true;location.reload();});}
   await loadCatalog();
   renderCatalog();showOnly("screenCatalog");
   checkApkUpdate();
