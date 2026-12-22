@@ -1,5 +1,5 @@
 // Yuhan 网页壳：只接管页面与自身静态资源，题库和下载文件始终走网络
-const CACHE="yuhan-shell-v2";
+const CACHE="yuhan-shell-v3";
 const SHELL=["./","index.html","style.css","app.js","download.html"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL.map(u=>new Request(u,{cache:"reload"})))).then(()=>self.skipWaiting()))});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith("yuhan-shell-")&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
