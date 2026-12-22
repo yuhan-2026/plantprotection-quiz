@@ -15,9 +15,12 @@ function loadDB(){try{const d=JSON.parse(localStorage.getItem(LS_DATA)||"null");
 let __idbPromise=null;
 function idbOpen(){if(typeof indexedDB==="undefined")return Promise.reject(new Error("no-idb"));
   if(__idbPromise)return __idbPromise;
-  __idbPromise=new Promise((res,rej)=>{const rq=indexedDB.open("quizstore_idb",1);
+  __idbPromise=new Promise((res,rej)=>{let done=false;const timer=setTimeout(()=>{if(done)return;done=true;rej(new Error("idb-timeout"));},1200);
+    const rq=indexedDB.open("quizstore_idb",1);
     rq.onupgradeneeded=()=>{const db=rq.result;if(!db.objectStoreNames.contains("kv"))db.createObjectStore("kv");};
-    rq.onsuccess=()=>res(rq.result);rq.onerror=()=>rej(rq.error||new Error("idb"));});
+    rq.onsuccess=()=>{if(done)return;done=true;clearTimeout(timer);res(rq.result);};
+    rq.onerror=()=>{if(done)return;done=true;clearTimeout(timer);rej(rq.error||new Error("idb"));};
+    rq.onblocked=()=>{if(done)return;done=true;clearTimeout(timer);rej(new Error("idb-blocked"));};});
   return __idbPromise;}
 function idbSet(key,val){return idbOpen().then(db=>new Promise((res,rej)=>{const tx=db.transaction("kv","readwrite");tx.objectStore("kv").put(val,key);tx.oncomplete=()=>res(true);tx.onerror=()=>rej(tx.error);})).catch(()=>false);}
 function idbGet(key){return idbOpen().then(db=>new Promise((res,rej)=>{const rq=db.transaction("kv","readonly").objectStore("kv").get(key);rq.onsuccess=()=>res(rq.result==null?null:rq.result);rq.onerror=()=>rej(rq.error);})).catch(()=>null);}
@@ -46,7 +49,7 @@ function showUpdateBar(ver){
   if(document.getElementById("updateBar"))return;
   const bar=document.createElement("div");bar.id="updateBar";
   const dark=document.body.classList.contains("dark");
-  bar.style.cssText="position:fixed;left:12px;right:12px;bottom:16px;z-index:98;background:"+(dark?"#1e2528":"#fff")+
+  bar.style.cssText="position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:98;background:"+(dark?"#1e2528":"#fff")+
     ";border:1px solid #1f6f43;border-radius:14px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.15);display:flex;align-items:center;gap:10px;font-size:14px";
   bar.innerHTML='<span style="flex:1;color:'+(dark?"#dfe6e1":"#1b2a20")+'">📚 题库有新版本，点击更新</span>'+
     '<button id="updGo" class="btn main" style="min-width:auto;padding:8px 16px;font-size:14px">更新</button>'+
@@ -82,7 +85,7 @@ function escapeHtml(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"
 function fallbackCopy(text){try{const ta=document.createElement("textarea");ta.value=text;ta.style.cssText="position:fixed;left:-9999px;top:0";document.body.appendChild(ta);ta.focus();ta.select();const ok=document.execCommand("copy");ta.remove();return ok;}catch(e){return false;}}
 function copyText(text){if(navigator.clipboard&&navigator.clipboard.writeText){return navigator.clipboard.writeText(text).then(()=>true).catch(()=>fallbackCopy(text));}return Promise.resolve(fallbackCopy(text));}
 function toast(msg){let t=document.getElementById("toast");if(!t){t=document.createElement("div");t.id="toast";document.body.appendChild(t);}
-  t.textContent=msg;t.style.cssText="position:fixed;left:50%;bottom:60px;transform:translateX(-50%);background:rgba(30,40,35,.92);color:#fff;padding:10px 18px;border-radius:22px;font-size:14px;z-index:99;max-width:80%;text-align:center";
+  t.textContent=msg;t.style.cssText="position:fixed;left:50%;bottom:60px;transform:translateX(-50%);background:rgba(30,40,35,.92);color:#fff;padding:10px 18px;border-radius:22px;font-size:14px;z-index:99;max-width:80%;text-align:center;pointer-events:none";
   t.style.opacity="1";clearTimeout(t._t);t._t=setTimeout(()=>{t.style.opacity="0";},1600);}
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
 
@@ -756,8 +759,8 @@ function bind(){
 
 let deferredInstall=null;
 async function init(){
-  await hydrateFromIdb();
   loadDB();applySettings();bind();bindKeys();updateAdminUI();
+  hydrateFromIdb().then(()=>{if(localStorage.getItem(LS_DATA)){loadDB();applySettings();updateAdminUI();if(window.CURRENT_SCREEN==="screenSettings")renderSettingsInfo();}});
   window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstall=e;const b=$("#btnInstall");if(b)b.classList.remove("hidden");});
   if("serviceWorker" in navigator&&location.protocol==="https:"){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(()=>{});
     if(!window.__swReloaded)navigator.serviceWorker.addEventListener("controllerchange",()=>{if(window.__swReloaded)return;window.__swReloaded=true;location.reload();});}
@@ -926,13 +929,14 @@ function checkBackupReminder(){
   if(days<7&&!big)return;
   if(document.getElementById("backupBar"))return;
   const bar=document.createElement("div");bar.id="backupBar";
-  bar.style.cssText="position:fixed;left:12px;right:12px;bottom:16px;z-index:97;background:#fff;border:1px solid #e08a1e;border-radius:14px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.15);display:flex;align-items:center;gap:10px;font-size:13.5px";
+  bar.style.cssText="position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:97;background:#fff;border:1px solid #e08a1e;border-radius:14px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.15);display:flex;align-items:center;gap:10px;font-size:13.5px";
   bar.innerHTML='<span style="flex:1">'+(big?"存储占用较大":"已经 "+days+" 天没备份进度")+'，建议导出备份</span>+'+
     '<button id="bkGo" class="btn main" style="min-width:auto;padding:8px 14px;font-size:13px">去备份</button>'+
     '<button id="bkNo" class="btn ghost" style="min-width:auto;padding:8px 12px;font-size:13px">今天不再提醒</button>';
   document.body.appendChild(bar);
-  bar.querySelector("#bkGo").onclick=()=>{exportBackup();bar.remove();};
-  bar.querySelector("#bkNo").onclick=()=>{try{localStorage.setItem(LS_BACKUP_SNOOZE,today);}catch(e){}bar.remove();};
+  const autoHide=setTimeout(()=>bar.remove(),12000);
+  bar.querySelector("#bkGo").onclick=()=>{clearTimeout(autoHide);exportBackup();bar.remove();};
+  bar.querySelector("#bkNo").onclick=()=>{clearTimeout(autoHide);try{localStorage.setItem(LS_BACKUP_SNOOZE,today);}catch(e){}bar.remove();};
 }
 function emptyProgress(){return {results:{},wrong:[],fav:[],notes:{},lastPos:{},doneAt:{},wrongCnt:{},srs:{},myAns:{},picks:{}};}
 function mergeBackup(cur,imp){
