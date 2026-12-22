@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Yuhan</title>
-<link rel="stylesheet" href="style.css?v=20261222i">
+<link rel="stylesheet" href="style.css?v=20261223a">
 </head>
 <body>
 <!-- 刷题：题库列表 -->
@@ -59,6 +59,7 @@
   <div class="chapter-box" id="chapterBox"></div>
 
   <div class="home-foot">
+    <button id="btnResetBank" class="linkbtn">↺ 重新练习（清空本题库作答）</button>
     <button id="btnImport" class="linkbtn">＋ 导入题库(JSON)</button>
     <input type="file" id="importFile" accept="application/json,.json" hidden>
   </div>
@@ -72,6 +73,7 @@
     <span id="qScore">对 0</span>
     <span id="examTimer" class="exam-timer hidden">00:00</span>
     <span class="spacer"></span>
+    <button id="btnResetQuiz" class="ibtn" title="重新练习">↺</button>
     <button id="btnDetail" class="ibtn" title="题目详情">ⓘ</button>
     <button id="btnFav" class="ibtn" title="收藏">☆</button>
     <button id="btnCard" class="ibtn" title="答题卡">▦</button>
@@ -160,6 +162,6 @@
   </div>
 </div>
 
-<script src="app.js?v=20261222i"></script>
+<script src="app.js?v=20261223a"></script>
 </body>
 </html>

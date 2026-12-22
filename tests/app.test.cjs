@@ -114,3 +114,46 @@ test("bottom tabs switch screens without bank loaded",()=>{
  ev(rt,'showTab("settings")');assert.equal(ev(rt,"window.CURRENT_SCREEN"),"screenSettings");
  ev(rt,'showTab("bank")');assert.equal(ev(rt,"window.CURRENT_SCREEN"),"screenCatalog");
 });
+
+test("practice session restores last picked options and graded status",()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();B={bankId:"b",title:"b",questions:[{id:"q1",type:"multiple",stem:"多选",options:["甲","乙","丙"],answer:[0,2]},{id:"q2",type:"single",stem:"单选",options:["甲","乙"],answer:[1]}]};var st=bs("b");st.results.q1="wrong";st.picks.q1=[0,1];st.results.q2="right";st.picks.q2=[1];');
+ ev(rt,'var rs=sessionState(B.questions,bs("b"),true);S={bankId:"b",list:B.questions,idx:0,mode:"sequence",picked:rs.picked,status:rs.status,showAnswer:false,exam:null};renderQ();');
+ assert.deepEqual(Array.from(ev(rt,"S.picked[0]")),[0,1]);
+ assert.equal(ev(rt,"S.status[0]"),"wrong");
+ assert.equal(ev(rt,"S.status[1]"),"right");
+ assert.match(rt.elements.get("analysis").innerHTML,/回答错误/);
+ assert.match(rt.elements.get("analysis").innerHTML,/正确答案：AC/);
+ assert.equal(rt.elements.get("options").children.length,3);
+});
+
+test("multiple choice confirm persists picks and does not throw on legacy string answer",()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();B={bankId:"b",title:"b",questions:[{id:"q1",type:"multiple",stem:"多选",options:["甲","乙","丙"],answer:"AC"}]};S={bankId:"b",list:B.questions,idx:0,mode:"sequence",picked:[[0,2]],status:[null],showAnswer:false,exam:null};');
+ ev(rt,"gradeCurrent()");
+ assert.equal(ev(rt,"S.status[0]"),"right");
+ assert.deepEqual(Array.from(ev(rt,"bs('b').picks.q1")),[0,2]);
+ assert.equal(ev(rt,"bs('b').results.q1"),"right");
+});
+
+test("reset practice clears answers for all questions in the bank but keeps notes and favs",()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();B={bankId:"b",title:"b",questions:[{id:"q1",type:"single",stem:"s",options:["a","b"],answer:[0]}]};var st=bs("b");st.results.q1="right";st.picks.q1=[0];st.wrong=["q1"];st.wrongCnt.q1=2;st.srs.q1={lv:1,streak:1};st.notes.q1="笔记";st.fav.push("q1");S={bankId:"b",list:B.questions,idx:0,mode:"sequence",picked:[[0]],status:["right"],showAnswer:false,exam:null};');
+ ev(rt,'resetBankPractice("b")');
+ assert.equal(ev(rt,"Object.keys(bs('b').results).length"),0);
+ assert.equal(ev(rt,"Object.keys(bs('b').picks).length"),0);
+ assert.equal(ev(rt,"bs('b').wrong.length"),0);
+ assert.equal(ev(rt,"bs('b').notes.q1"),"笔记");
+ assert.ok(ev(rt,"bs('b').fav.includes('q1')"));
+ assert.equal(ev(rt,"S.status[0]"),null);
+ assert.equal(ev(rt,"S.picked[0]"),null);
+});
+
+test("deleted questions are removed from the bank and can be restored",()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();DB.deletions={x:["q2"]};B=makeBank("x","t",[{id:"q1",type:"single",stem:"1",options:["a","b"],answer:[0]},{id:"q2",type:"single",stem:"2",options:["a","b"],answer:[0]}]);');
+ assert.equal(ev(rt,"B.questions.length"),1);
+ assert.equal(ev(rt,"B.questions[0].id"),"q1");
+ ev(rt,'delete DB.deletions.x;B=makeBank("x","t",[{id:"q1",type:"single",stem:"1",options:["a","b"],answer:[0]},{id:"q2",type:"single",stem:"2",options:["a","b"],answer:[0]}]);');
+ assert.equal(ev(rt,"B.questions.length"),2);
+});
