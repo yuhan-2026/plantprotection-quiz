@@ -50,7 +50,7 @@ test("site files and release metadata are internally consistent",()=>{
  for(const b of idx.banks){if(b.docs||!b.file)continue;assert.ok(fs.existsSync(path.join(ROOT,"data","banks",b.file)),b.file);const d=bank(b.file);assert.equal(d.bankId,b.id,"bankId mismatch "+b.file);}
  const log=JSON.parse(fs.readFileSync(path.join(ROOT,"data","changelog.json"),"utf8")).entries;
  assert.ok(log.length>=5);assert.ok(log[0].date>="2026-12-19");assert.ok(log[0].notes.length>=1);
- assert.ok(fs.existsSync(path.join(ROOT,"sw.js")));assert.match(fs.readFileSync(path.join(ROOT,"sw.js"),"utf8"),/yuhan-shell-v3/);
+ assert.ok(fs.existsSync(path.join(ROOT,"sw.js")));assert.match(fs.readFileSync(path.join(ROOT,"sw.js"),"utf8"),/yuhan-shell-v4/);
  const sw=fs.readFileSync(path.join(ROOT,"sw.js"),"utf8");assert.match(sw,/self\.registration\.scope/);assert.match(sw,/rel\.startsWith\("data\/"\)/);assert.match(sw,/rel\.endsWith\("\.apk"\)/);
 });
 test("all shipped fill and short answers are non-empty strings",()=>{
@@ -156,4 +156,45 @@ test("deleted questions are removed from the bank and can be restored",()=>{
  assert.equal(ev(rt,"B.questions[0].id"),"q1");
  ev(rt,'delete DB.deletions.x;B=makeBank("x","t",[{id:"q1",type:"single",stem:"1",options:["a","b"],answer:[0]},{id:"q2",type:"single",stem:"2",options:["a","b"],answer:[0]}]);');
  assert.equal(ev(rt,"B.questions.length"),2);
+});
+
+test("fill auto grading matches normalized text and pipe alternatives",()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();q1={type:"fill",stem:"s",answer:"土壤 肥力"};q2={type:"fill",stem:"s",answer:"甲|乙"};q3={type:"fill",stem:"s",answer:"ABC"};');
+ assert.equal(ev(rt,'checkFillAuto(q1,"土壤肥力。")'),true);
+ assert.equal(ev(rt,'checkFillAuto(q2,"乙")'),true);
+ assert.equal(ev(rt,'checkFillAuto(q3,"abc")'),true);
+ assert.equal(ev(rt,'checkFillAuto(q1,"土壤")'),false);
+});
+test("option shuffle is deterministic and preserves correct answer mapping",()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();DB.settings.shuffleOptions=true;q={id:"q1",type:"multiple",stem:"s",options:["甲","乙","丙","丁"],answer:[0,2]};');
+ const order=Array.from(ev(rt,'displayOrder(q)'));
+ assert.deepEqual(order.slice().sort((a,b)=>a-b),[0,1,2,3]);
+ assert.deepEqual(Array.from(ev(rt,'displayOrder(q)')),order);
+ const ans=ev(rt,'displayAnswerText(q)');
+ assert.equal(ans.length,2);
+ for(const ch of ans){const pos=ch.charCodeAt(0)-65;assert.ok([0,2].includes(order[pos]));}
+ ev(rt,'DB.settings.shuffleOptions=false;');
+ assert.deepEqual(Array.from(ev(rt,'displayOrder(q)')),[0,1,2,3]);
+ assert.equal(ev(rt,'displayAnswerText(q)'),"AC");
+});
+test("reset single question keeps notes and favs",()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();B={bankId:"b",title:"b",questions:[{id:"q1",type:"single",stem:"s",options:["a","b"],answer:[0]}]};var st=bs("b");st.results.q1="wrong";st.picks.q1=[1];st.wrong=["q1"];st.wrongCnt.q1=2;st.srs.q1={lv:0,streak:0};st.notes.q1="笔记";st.fav.push("q1");S={bankId:"b",list:B.questions,idx:0,mode:"sequence",picked:[[1]],status:["wrong"],showAnswer:false,exam:null};window.CURRENT_SCREEN="screenQuiz";');
+ ev(rt,'resetSingleQuestion("b","q1")');
+ assert.equal(ev(rt,"bs('b').results.q1"),undefined);
+ assert.equal(ev(rt,"bs('b').picks.q1"),undefined);
+ assert.equal(ev(rt,"bs('b').wrong.length"),0);
+ assert.equal(ev(rt,"bs('b').notes.q1"),"笔记");
+ assert.ok(ev(rt,"bs('b').fav.includes('q1')"));
+ assert.equal(ev(rt,"S.status[0]"),null);
+});
+test("backup merge keeps reports and deletions",()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();DB.reports=[{id:"r1",note:"a"}];DB.deletions={x:["q2"]};');
+ const merged=ev(rt,'mergeBackup(DB,{banks:{},reports:[{id:"r1",note:"a"},{id:"r2",note:"b"}],deletions:{x:["q2","q3"],y:["q1"]}})');
+ assert.equal(merged.reports.length,2);
+ assert.deepEqual(Array.from(merged.deletions.x),["q2","q3"]);
+ assert.deepEqual(Array.from(merged.deletions.y),["q1"]);
 });

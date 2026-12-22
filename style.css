@@ -180,3 +180,28 @@ body.dark .tab-btn.on{color:#6fd39a}
 body.dark .settings-card{background:#1e2528;border-color:#2a3033}
 .empty-card{background:#fff;border:1px dashed #cfd9d2;border-radius:16px;padding:28px 18px;text-align:center;color:#7c8b83;font-size:14px;line-height:1.7}
 body.dark .empty-card{background:#1e2528;border-color:#2a3033}
+
+/* 新增：每日目标、全局统计、筛选行、待查标记、逐题解析、填空提示 */
+.goal-box{margin-top:14px;background:#fff;border:1px solid #e6ece7;border-radius:12px;padding:10px 14px;font-size:13px;box-shadow:0 4px 12px rgba(0,0,0,.03)}
+body.dark .goal-box{background:#1e2528;border-color:#2a3033;color:#dfe6e1}
+.goal-bar{height:8px;background:#e8efe9;border-radius:999px;margin-top:8px;overflow:hidden}
+.goal-fill{height:100%;background:linear-gradient(90deg,#1f6f43,#4bb57c);border-radius:999px;transition:.25s}
+.global-stats{font-size:12.5px;color:#7c8b83;margin-top:8px;padding:0 4px}
+.search-scope{display:flex;align-items:center;gap:6px;font-size:12.5px;color:#667;margin:-4px 0 10px 2px}
+body.dark .search-scope{color:#9fb0a6}
+.filter-line{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.card-cell.mark{background:#fff6de;border-color:#e08a1e;color:#8a5a00}
+.card-cell.mark:after{content:"★";position:absolute;font-size:9px;margin:-18px 0 0 18px;color:#e08a1e}
+.card-cell{position:relative}
+.legend .lg.mark:before{background:#fff6de;border-color:#e08a1e}
+.fill-hint{font-size:12.5px;color:#8a5a00;background:#fff6de;border-radius:8px;padding:6px 10px;margin-bottom:8px}
+.rv-item{padding:10px 0;border-bottom:1px solid #eef2ef}
+.rv-item:last-child{border-bottom:none}
+.rv-head{font-size:13.5px;line-height:1.6;margin-bottom:6px}
+.rv-line{font-size:13px;line-height:1.6;padding:6px 9px;border-radius:8px;margin-bottom:6px}
+.rv-line.good{background:#e7f7ec;color:#1f7a43}
+.rv-line.bad{background:#fbeceb;color:#b53935}
+.rv-ana{font-size:13px;line-height:1.7;color:#4a5d53;white-space:pre-wrap}
+body.dark .rv-ana{color:#c7d2cb}
+body.dark .rv-item,body.dark .goal-bar{background:#1e2528;border-color:#2a3033}
+body.dark .card-cell{background:#1e2528;border-color:#2a3033;color:#dfe6e1}

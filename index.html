@@ -4,7 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Yuhan</title>
-<link rel="stylesheet" href="style.css?v=20261223a">
+<meta name="theme-color" content="#1f6f43">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css?v=20261223b">
 </head>
 <body>
 <!-- 刷题：题库列表 -->
@@ -26,6 +31,8 @@
     <div id="homeStats" class="stats"></div>
     <select id="bankSelect" class="bank-select hidden"></select>
   </header>
+  <div id="dailyGoalBox" class="goal-box"></div>
+  <div id="globalStats" class="global-stats"></div>
 
   <div class="filters">
     <label>题型 <select id="filterType">
@@ -40,6 +47,7 @@
     <input id="searchInput" placeholder="搜索题干 / 选项 / 解析 / 笔记…">
     <button id="searchBtn" class="sbtn">搜</button>
   </div>
+  <label class="search-scope"><input type="checkbox" id="searchAll"> 搜索全部题库（跨题库搜索）</label>
   <div id="searchResults" class="search-results hidden"></div>
 
   <div class="mode-grid">
@@ -47,6 +55,7 @@
     <button class="mode-btn" data-mode="random"><b>🔀</b>随机练习</button>
     <button class="mode-btn" data-mode="recite"><b>🧠</b>背题模式</button>
     <button class="mode-btn" data-mode="wrong"><b>❌</b>错题重刷</button>
+    <button class="mode-btn" data-mode="wrongpick"><b>🎯</b>错题精练</button>
     <button class="mode-btn" data-mode="due"><b>⏰</b>今日该复习</button>
     <button class="mode-btn" data-mode="fav"><b>⭐</b>我的收藏</button>
     <button class="mode-btn" data-mode="exam"><b>📝</b>模拟考试</button>
@@ -95,6 +104,8 @@
     <p id="resultText" class="rtext"></p>
     <p id="resultComment" class="rcomment"></p>
     <button id="btnResultRetry" class="btn main">再测一次</button>
+    <button id="btnResultReview" class="btn ghost">逐题解析</button>
+    <button id="btnResultWrong" class="btn ghost">重刷本次错题</button>
     <button id="btnResultHome" class="btn ghost">返回首页</button>
   </div>
 </section>
@@ -126,6 +137,10 @@
   <div id="settingsBankInfo" class="muted-line"></div>
   <div class="settings-card">
     <div class="setting-row"><span>答对自动下一题</span><label class="switch"><input type="checkbox" id="autoNextToggle"><span class="slider"></span></label></div>
+    <div class="setting-row"><span>填空题自动判分</span><label class="switch"><input type="checkbox" id="fillAutoToggle"><span class="slider"></span></label></div>
+    <div class="setting-row"><span>选项乱序</span><label class="switch"><input type="checkbox" id="shuffleOptToggle"><span class="slider"></span></label></div>
+    <div class="setting-row"><span>每日刷题目标</span><select id="dailyGoalSel" class="mini-select"><option value="10">10 题</option><option value="20">20 题</option><option value="30">30 题</option><option value="50">50 题</option><option value="100">100 题</option></select></div>
+    <div class="setting-row"><span>考试剩余 5 分钟提醒</span><label class="switch"><input type="checkbox" id="examWarnToggle"><span class="slider"></span></label></div>
     <div class="setting-row"><span>夜间模式</span><label class="switch"><input type="checkbox" id="darkToggle"><span class="slider"></span></label></div>
     <div class="setting-row"><span>字号</span><input type="range" id="fontRange" min="0.85" max="1.5" step="0.05"></div>
     <div class="setting-row"><span>导出题目</span><span><button id="btnExportWrong" class="btn ghost sm">错题</button> <button id="btnExportAll" class="btn ghost sm">全部</button></span></div>
@@ -133,7 +148,12 @@
     <div class="setting-row"><span>学习统计</span><button id="btnStats" class="btn ghost sm">查看</button></div>
     <div class="setting-row"><span>练习记录</span><button id="btnRuns" class="btn ghost sm">查看</button></div>
     <div class="setting-row"><span>错题本管理</span><button id="btnWrongBook" class="btn ghost sm">查看</button></div>
+    <div class="setting-row"><span>收藏管理</span><button id="btnFavBook" class="btn ghost sm">查看</button></div>
     <div class="setting-row"><span>编辑题目（仅管理员）</span><button id="btnEditor" class="btn ghost sm">打开</button></div>
+    <div class="setting-row"><span>同步码（跨设备同步）</span><button id="btnSyncCode" class="btn ghost sm">打开</button></div>
+    <div class="setting-row"><span>离线题库与缓存</span><button id="btnOffline" class="btn ghost sm">管理</button></div>
+    <div class="setting-row"><span>备份提醒</span><label class="switch"><input type="checkbox" id="backupRemindToggle"><span class="slider"></span></label></div>
+    <div class="setting-row"><span>安装到桌面</span><button id="btnInstall" class="btn ghost sm hidden">安装</button></div>
     <div class="setting-row"><span>管理员模式</span><button id="btnAdmin" class="btn ghost sm">未登录</button></div>
     <div class="setting-row"><span>存储用量</span><span id="storageInfo" class="muted-line"></span></div>
     <div class="setting-row"><span>清除本地数据</span><button id="btnClear" class="btn ghost sm">清除</button></div>
@@ -156,12 +176,14 @@
 <div id="cardOverlay" class="overlay hidden">
   <div class="overlay-box">
     <div class="overlay-head"><h3>答题卡</h3><button id="closeCard" class="ibtn">×</button></div>
+    <div id="cardProgress" class="muted-line"></div>
     <div id="cardGrid" class="card-grid"></div>
-    <div class="legend"><span class="lg right">答对</span><span class="lg wrong">答错</span><span class="lg done">已选</span><span class="lg">未答</span></div>
+    <div class="legend"><span class="lg right">答对</span><span class="lg wrong">答错</span><span class="lg done">已选</span><span class="lg mark">待查</span><span class="lg">未答</span></div>
+    <button id="btnFirstUnanswered" class="btn ghost sm" style="width:100%;margin-top:12px">跳到第一道未做题</button>
     <button id="btnSubmitExam" class="btn main hidden">交卷</button>
   </div>
 </div>
 
-<script src="app.js?v=20261223a"></script>
+<script src="app.js?v=20261223b"></script>
 </body>
 </html>

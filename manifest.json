@@ -1,0 +1,11 @@
+{
+  "name": "Yuhan 刷题",
+  "short_name": "Yuhan刷题",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f4f6f4",
+  "theme_color": "#1f6f43",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
