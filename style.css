@@ -205,3 +205,10 @@ body.dark .search-scope{color:#9fb0a6}
 body.dark .rv-ana{color:#c7d2cb}
 body.dark .rv-item,body.dark .goal-bar{background:#1e2528;border-color:#2a3033}
 body.dark .card-cell{background:#1e2528;border-color:#2a3033;color:#dfe6e1}
+
+/* 答题计时与题库卡片进度 */
+.quiz-timer{font-size:12.5px;color:#7c8b83;text-align:right;margin:-8px 2px 8px}
+body.dark .quiz-timer{color:#9fb0a6}
+.bc-progress{margin:0 0 12px}
+.bc-prog-txt{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;color:#7c8b83;margin-bottom:5px;flex-wrap:wrap}
+body.dark .bc-prog-txt{color:#9fb0a6}

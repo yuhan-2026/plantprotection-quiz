@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=20261223c">
+<link rel="stylesheet" href="style.css?v=20261223d">
 </head>
 <body>
 <!-- 刷题：题库列表 -->
@@ -69,6 +69,7 @@
 
   <div class="home-foot">
     <button id="btnResetBank" class="linkbtn">↺ 重新练习（清空本题库作答）</button>
+    <button id="btnExportBankJson" class="linkbtn">导出本题库(JSON)</button>
     <button id="btnImport" class="linkbtn">＋ 导入题库(JSON)</button>
     <input type="file" id="importFile" accept="application/json,.json" hidden>
   </div>
@@ -87,6 +88,7 @@
     <button id="btnFav" class="ibtn" title="收藏">☆</button>
     <button id="btnCard" class="ibtn" title="答题卡">▦</button>
   </div>
+  <div id="qTimerInfo" class="quiz-timer"></div>
   <div id="qBody">
   <div class="stem" id="stem"></div>
   <div class="options" id="options"></div>
@@ -139,11 +141,11 @@
     <div class="setting-row"><span>答对自动下一题</span><label class="switch"><input type="checkbox" id="autoNextToggle"><span class="slider"></span></label></div>
     <div class="setting-row"><span>填空题自动判分</span><label class="switch"><input type="checkbox" id="fillAutoToggle"><span class="slider"></span></label></div>
     <div class="setting-row"><span>选项乱序</span><label class="switch"><input type="checkbox" id="shuffleOptToggle"><span class="slider"></span></label></div>
-    <div class="setting-row"><span>每日刷题目标</span><select id="dailyGoalSel" class="mini-select"><option value="10">10 题</option><option value="20">20 题</option><option value="30">30 题</option><option value="50">50 题</option><option value="100">100 题</option></select></div>
+    <div class="setting-row"><span>每日刷题目标</span><span><select id="dailyGoalSel" class="mini-select"><option value="10">10 题</option><option value="20">20 题</option><option value="30">30 题</option><option value="50">50 题</option><option value="100">100 题</option><option value="custom">自定义</option></select> <input id="dailyGoalCustom" type="number" min="1" max="9999" class="mini-select" style="width:78px;display:none" placeholder="题数"></span></div>
     <div class="setting-row"><span>考试剩余 5 分钟提醒</span><label class="switch"><input type="checkbox" id="examWarnToggle"><span class="slider"></span></label></div>
     <div class="setting-row"><span>夜间模式</span><label class="switch"><input type="checkbox" id="darkToggle"><span class="slider"></span></label></div>
     <div class="setting-row"><span>字号</span><input type="range" id="fontRange" min="0.85" max="1.5" step="0.05"></div>
-    <div class="setting-row"><span>导出题目</span><span><button id="btnExportWrong" class="btn ghost sm">错题</button> <button id="btnExportAll" class="btn ghost sm">全部</button></span></div>
+    <div class="setting-row"><span>导出题目</span><span><button id="btnExportWrong" class="btn ghost sm">错题</button> <button id="btnExportAll" class="btn ghost sm">全部</button> <button id="btnExportJson" class="btn ghost sm">JSON</button></span></div>
     <div class="setting-row"><span>备份与恢复</span><span><button id="btnBackup" class="btn ghost sm">备份</button> <button id="btnRestore" class="btn ghost sm">恢复</button></span></div>
     <div class="setting-row"><span>学习统计</span><button id="btnStats" class="btn ghost sm">查看</button></div>
     <div class="setting-row"><span>练习记录</span><button id="btnRuns" class="btn ghost sm">查看</button></div>
@@ -184,6 +186,6 @@
   </div>
 </div>
 
-<script src="app.js?v=20261223c"></script>
+<script src="app.js?v=20261223d"></script>
 </body>
 </html>
