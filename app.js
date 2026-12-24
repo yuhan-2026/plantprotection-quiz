@@ -437,7 +437,9 @@ function renderQ(){touchQuestionIdx();const q=S.list[S.idx],st=bs(S.bankId);$("#
   const an=$("#analysis"),graded=S.status[S.idx];
   an.classList.add("hidden");an.innerHTML="";
   if(q.type==="fill"||q.type==="short"){
-    if(S.showAnswer||graded){
+    if(S.mode==="recite"){
+      an.classList.remove("hidden");an.innerHTML='<div class="res">参考答案：</div>'+escapeHtml(answerText(q))+(q.analysis?"\n辨析："+escapeHtml(q.analysis):"");
+    }else if(S.showAnswer||graded){
       const typed=st.myAns[q.id]||"";
       const hint=(!graded&&DB.settings.fillAuto!==false&&typed)?'<div class="fill-hint">自动判分未匹配，请对照参考答案手动自评</div>':'';
       an.classList.remove("hidden");an.innerHTML=hint+'<div class="res">参考答案：</div>'+escapeHtml(answerText(q))+(q.analysis?"\n辨析："+escapeHtml(q.analysis):"");}
@@ -448,7 +450,7 @@ function renderQ(){touchQuestionIdx();const q=S.list[S.idx],st=bs(S.bankId);$("#
   renderActions();updateQuizTiming();}
 
 function renderOptions(q){const wrap=$("#options");wrap.innerHTML="";const graded=S.status[S.idx];
-  if(q.type==="fill"||q.type==="short"){wrap.innerHTML='<div style="color:#889;font-size:14px;padding:8px 0">这是一道填空/简答题，想好后点“显示答案”对照自评。</div>';return;}
+  if(q.type==="fill"||q.type==="short"){wrap.innerHTML=S.mode==="recite"?'':'<div style="color:#889;font-size:14px;padding:8px 0">这是一道填空/简答题，想好后点“显示答案”对照自评。</div>';return;}
   const ord=displayOrder(q);
   ord.forEach((orig,pos)=>{const text=(q.options||[])[orig]||"";const div=document.createElement("div");div.className="opt";
     const picked=(S.picked[S.idx]||[]).includes(orig);if(picked)div.classList.add("picked");
