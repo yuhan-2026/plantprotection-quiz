@@ -22,7 +22,10 @@ body.dark .filters select,body.dark .bank-select,body.dark #searchInput{backgrou
 .sr-item{padding:8px;border-bottom:1px solid #eef2ef;font-size:13px;cursor:pointer}
 .sr-item:last-child{border-bottom:none}
 .mode-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px}
-.mode-btn{background:#fff;border:1px solid #e6ece7;border-radius:14px;padding:16px;font-size:15px;text-align:left;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.04)}
+.mode-btn{position:relative;background:#fff;border:1px solid #e6ece7;border-radius:14px;padding:16px;font-size:15px;text-align:left;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.04)}
+.mode-badge{position:absolute;top:10px;right:10px;min-width:20px;padding:1px 7px;border-radius:10px;background:#1f6f43;color:#fff;font-size:12px;line-height:18px;text-align:center;font-weight:700}
+.mode-btn[data-mode="wrong"] .mode-badge{background:#d9534f}
+.mode-btn[data-mode="fav"] .mode-badge{background:#c9930b}
 .mode-btn b{font-size:20px;display:block;margin-bottom:6px}
 body.dark .mode-btn{background:#1e2528;border-color:#2a3033;color:#dfe6e1}
 .home-foot{margin-top:20px;text-align:center}

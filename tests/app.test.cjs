@@ -241,3 +241,64 @@ test("backup merge keeps reports and deletions",()=>{
  assert.deepEqual(Array.from(merged.deletions.x),["q2","q3"]);
  assert.deepEqual(Array.from(merged.deletions.y),["q1"]);
 });
+test("saving is throttled but the first write and forced flush still land",async()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();DB.banks={a:{results:{q1:"right"}}};saveDB()');
+ assert.equal(JSON.parse(rt.store.quizstore_data_v2).banks.a.results.q1,"right");   // 首次立即落盘
+ ev(rt,'bs("a").results.q2="right";saveDB();bs("a").results.q3="right";saveDB();');
+ assert.equal(JSON.parse(rt.store.quizstore_data_v2).banks.a.results.q2,undefined);  // 短时间内不再逐次写
+ await new Promise(r=>setTimeout(r,450));
+ const saved=JSON.parse(rt.store.quizstore_data_v2);
+ assert.equal(saved.banks.a.results.q2,"right");                                    // 合并成一次写入
+ assert.equal(saved.banks.a.results.q3,"right");
+ ev(rt,'bs("a").results.q4="right";saveDB();flushDB();');
+ assert.equal(JSON.parse(rt.store.quizstore_data_v2).banks.a.results.q4,"right");    // 退出前强制 flush
+});
+test("exam countdown follows the deadline instead of ticking down",()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();B={bankId:"b",title:"b",questions:[{id:"q1"},{id:"q2"}]};S={bankId:"b",list:B.questions,idx:0,mode:"exam",picked:[null,null],status:[null,null],showAnswer:false,exam:{remaining:120,total:120,sec:60,endAt:Date.now()+60000},recorded:false};');
+ ev(rt,"tickExam()");assert.equal(ev(rt,"S.exam.remaining"),60);     // 按 endAt 算，不是 119
+ ev(rt,"S.exam.endAt=Date.now()+20000;tickExam()");assert.equal(ev(rt,"S.exam.remaining"),20);
+});
+test("reading all banks is cached until the data changes",async()=>{
+ const rt=makeRuntime();let calls=0;
+ const inner=rt.ctx.fetch;rt.ctx.fetch=async(u)=>{calls++;return inner(u);};
+ await ev(rt,"loadAllBanks().then(l=>{window.L1=l;return l.length})");
+ const afterFirst=calls;
+ await ev(rt,"loadAllBanks().then(l=>{window.L2=l;return l.length})");
+ assert.equal(calls,afterFirst);            // 第二次读全库不再解析/请求
+ assert.equal(ev(rt,"window.L1===window.L2"),true);
+ await ev(rt,"invalidateAllBanks();loadAllBanks().then(l=>{window.L3=l;return l.length})");
+ assert.equal(ev(rt,"window.L1===window.L3"),false);      // 题库/编辑变动后重新构建
+});
+test("localStorage keeps only the most recent bank payloads",()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();bankCachePut("a",{bankId:"a",questions:[]});bankCachePut("b",{bankId:"b",questions:[]});bankCachePut("c",{bankId:"c",questions:[]});');
+ assert.equal(ev(rt,"bankCacheIds().length"),3);                                   // 缓存编号一个不丢
+ const payloads=Object.keys(rt.store).filter(k=>k.startsWith("quizstore_bank_v2:"));
+ assert.equal(payloads.length,2);                                                  // 原文只留最近 2 个
+ assert.deepEqual(Array.from(ev(rt,"bankLsIds()")),["c","b"]);
+});
+test("search index is cached and follows note edits",()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();B={bankId:"b",title:"b",questions:[{id:"q",type:"single",stem:"土壤分类",options:["甲"],answer:[0]}]};');
+ assert.equal(ev(rt,"bankHays('b',B.questions,bs('b'))[0].includes('土壤')"),true);
+ assert.equal(ev(rt,"bankHays('b',B.questions,bs('b'))[0].includes('黏土')"),false);
+ ev(rt,'bs("b").notes.q="黏土判断";touchHayText();');
+ assert.equal(ev(rt,"bankHays('b',B.questions,bs('b'))[0].includes('黏土')"),true);
+});
+test("drill answers only update mastery when the setting is on",()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();B={bankId:"b",title:"b",questions:[{id:"q",type:"single",stem:"s",options:["a","b"],answer:[0]}]};S={bankId:"b",list:B.questions.slice(),idx:0,mode:"wrong",picked:[null],status:[null],showAnswer:false,exam:null,drill:true,myAns:{}};q=B.questions[0]');
+ ev(rt,"updateResult(q,false)");
+ assert.equal(ev(rt,"bs('b').wrong.length"),0);          // 默认：连错题本都不写
+ ev(rt,"DB.settings.drillSrs=true;updateResult(q,false)");
+ assert.equal(ev(rt,"bs('b').wrong.includes('q')"),true);
+ assert.equal(ev(rt,"bs('b').results.q"),undefined);    // 已做题数/正确率仍然不动
+ assert.equal(ev(rt,"bs('b').doneAt.q"),undefined);
+});
+test("due counter matches the review schedule",()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();var st=bs("b");st.wrong=["a","b","c"];st.srs={a:{lv:1,streak:1,next:Date.now()-1000},b:{lv:2,streak:2,next:Date.now()+864e5}};');
+ assert.equal(ev(rt,"dueCount('b')"),2);   // a 到期，c 没有排期也算到期
+});
