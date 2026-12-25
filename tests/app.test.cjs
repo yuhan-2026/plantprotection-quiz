@@ -136,17 +136,60 @@ test("multiple choice confirm persists picks and does not throw on legacy string
  assert.equal(ev(rt,"bs('b').results.q1"),"right");
 });
 
-test("reset practice clears answers for all questions in the bank but keeps notes and favs",()=>{
+test("reset practice clears answers but keeps the wrong book, favs and review schedule",()=>{
  const rt=makeRuntime();
- ev(rt,'DB=defaultDB();B={bankId:"b",title:"b",questions:[{id:"q1",type:"single",stem:"s",options:["a","b"],answer:[0]}]};var st=bs("b");st.results.q1="right";st.picks.q1=[0];st.wrong=["q1"];st.wrongCnt.q1=2;st.srs.q1={lv:1,streak:1};st.notes.q1="笔记";st.fav.push("q1");S={bankId:"b",list:B.questions,idx:0,mode:"sequence",picked:[[0]],status:["right"],showAnswer:false,exam:null};');
- ev(rt,'resetBankPractice("b")');
+ ev(rt,'DB=defaultDB();window.CURRENT_SCREEN="screenHome";B={bankId:"b",title:"b",questions:[{id:"q1",type:"single",stem:"s",options:["a","b"],answer:[0]}]};var st=bs("b");st.results.q1="wrong";st.picks.q1=[1];st.wrong=["q1"];st.wrongCnt.q1=2;st.srs.q1={lv:0,streak:0,next:1};st.notes.q1="笔记";st.fav.push("q1");S={bankId:"b",list:B.questions,idx:0,mode:"sequence",picked:[[1]],status:["wrong"],showAnswer:false,exam:null};');
+ ev(rt,'resetPractice()');
  assert.equal(ev(rt,"Object.keys(bs('b').results).length"),0);
  assert.equal(ev(rt,"Object.keys(bs('b').picks).length"),0);
- assert.equal(ev(rt,"bs('b').wrong.length"),0);
+ assert.deepEqual(Array.from(ev(rt,"bs('b').wrong")),["q1"]);
+ assert.equal(ev(rt,"bs('b').wrongCnt.q1"),2);
+ assert.equal(ev(rt,"bs('b').srs.q1.next"),1);
  assert.equal(ev(rt,"bs('b').notes.q1"),"笔记");
  assert.ok(ev(rt,"bs('b').fav.includes('q1')"));
+});
+
+test("reset practice on the home screen is scoped to the current type filter",()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();window.CURRENT_SCREEN="screenHome";B={bankId:"b",title:"b",questions:[{id:"s1",type:"single",stem:"单",options:["a","b"],answer:[0]},{id:"j1",type:"judge",stem:"判",options:["对","错"],answer:[0]}]};var st=bs("b");st.results.s1="wrong";st.results.j1="right";st.picks.s1=[1];st.picks.j1=[0];$("#filterType").value="single";');
+ ev(rt,'resetPractice()');
+ assert.equal(ev(rt,"bs('b').results.s1"),undefined);
+ assert.equal(ev(rt,"bs('b').picks.s1"),undefined);
+ assert.equal(ev(rt,"bs('b').results.j1"),"right");
+ assert.deepEqual(Array.from(ev(rt,"bs('b').picks.j1")),[0]);
+});
+
+test("home reset ignores a stale session from another bank",()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();window.CURRENT_SCREEN="screenHome";B={bankId:"b2",title:"b2",questions:[{id:"x1",type:"single",stem:"s",options:["a","b"],answer:[0]}]};S={bankId:"b1",list:[{id:"old",type:"single",stem:"s",options:["a","b"],answer:[0]}],idx:0,mode:"sequence",picked:[null],status:[null],showAnswer:false,exam:null};var st=bs("b2");st.results.x1="right";st.picks.x1=[0];');
+ ev(rt,"resetPractice()");
+ assert.equal(ev(rt,"bs('b2').results.x1"),undefined);
+ assert.equal(ev(rt,"Object.keys(bs('b1').results).length"),0);
  assert.equal(ev(rt,"S.status[0]"),null);
- assert.equal(ev(rt,"S.picked[0]"),null);
+});
+
+test("wrong-book and favourite drills never write bank progress or clear the wrong book",()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();window.CURRENT_SCREEN="screenQuiz";B={bankId:"b",title:"b",questions:[{id:"q1",type:"single",stem:"s",options:["a","b"],answer:[0]}]};var st=bs("b");st.wrong=["q1"];st.wrongCnt.q1=1;st.srs.q1={lv:0,streak:0,next:1};S={bankId:"b",list:B.questions,idx:0,mode:"wrong",picked:[[0]],status:[null],showAnswer:false,exam:null,myAns:{},drill:true};');
+ ev(rt,"gradeCurrent()");
+ assert.equal(ev(rt,"S.status[0]"),"right");
+ assert.equal(ev(rt,"Object.keys(bs('b').results).length"),0);
+ assert.equal(ev(rt,"Object.keys(bs('b').picks).length"),0);
+ assert.deepEqual(Array.from(ev(rt,"bs('b').wrong")),["q1"]);
+ assert.equal(ev(rt,"bs('b').srs.q1.lv"),0);
+ ev(rt,"resetPractice()");
+ assert.equal(ev(rt,"S.status[0]"),null);
+ assert.deepEqual(Array.from(ev(rt,"bs('b').wrong")),["q1"]);
+});
+
+test("drill sessions keep typed short answers in the round only",()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();B={bankId:"b",title:"b",questions:[{id:"f1",type:"short",stem:"名词解释",answer:"参考答案"}]};S={bankId:"b",list:B.questions,idx:0,mode:"fav",picked:[null],status:[null],showAnswer:false,exam:null,myAns:{},drill:true};');
+ ev(rt,'setMyAnsOf(S.list[0],"我写的")');
+ assert.equal(ev(rt,'myAnsOf(S.list[0])'),"我写的");
+ assert.equal(ev(rt,"bs('b').myAns.f1"),undefined);
+ ev(rt,'S.drill=false;setMyAnsOf(S.list[0],"正式作答")');
+ assert.equal(ev(rt,"bs('b').myAns.f1"),"正式作答");
 });
 
 test("deleted questions are removed from the bank and can be restored",()=>{
