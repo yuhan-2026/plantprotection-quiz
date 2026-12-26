@@ -123,7 +123,9 @@ function showOnly(id){["screenCatalog","screenHome","screenQuiz","screenResult",
 window.appBack=function(){
   // 弹层优先：任何弹层打开时，返回键先关弹层，不退出当前板块/题目
   const open=Array.from(document.querySelectorAll(".overlay")).filter(o=>!o.classList.contains("hidden"));
-  if(open.length){const top=open[open.length-1];if(top.id==="cardOverlay")top.classList.add("hidden");else top.remove();return true;}
+  if(open.length){const top=open[open.length-1];
+    if(top.id==="noticeOverlay")return true;   // 更新公告不认返回键，只能点「我知道了」
+    if(top.id==="cardOverlay")top.classList.add("hidden");else top.remove();return true;}
   const cur=window.CURRENT_SCREEN;
   if(cur==="screenQuiz"){goHome();return true;}
   if(cur==="screenHome"){showCatalog();return true;}
@@ -994,7 +996,7 @@ async function init(){
   setInterval(updateQuizTiming,1000);
   await loadCatalog();
   renderCatalog();showOnly("screenCatalog");
-  checkApkUpdate();
+  checkNotice().then(()=>checkApkUpdate());
   setTimeout(checkBackupReminder,1200);
 }
 function installApp(){
@@ -1004,6 +1006,37 @@ function installApp(){
 
 // App 版本更新提示：壳把 versionName 注入成 window.AppShell.version()；纯浏览器打开时不弹
 const LS_APKSEEN="quizstore_apkseen", LS_APKSNOOZE="quizstore_apksnooze";
+// 更新公告：每次改东西都往 data/changelog.json 最上面添一条，打开软件先弹最新那条，
+// 点「我知道了」才能继续。已经确认过同一条（date+time）就不再打扰。
+const LS_NOTICE="quizstore_notice_seen";
+function noticeKey(v){return String((v&&v.date)||"")+" "+String((v&&v.time)||"");}
+async function checkNotice(){
+  let d;try{d=await (await fetch("data/changelog.json?t="+Date.now(),{cache:"no-store"})).json();}catch(e){return "miss";}
+  const list=((d&&d.entries)||[]).slice().sort((a,b)=>(b.date+(b.time||"")).localeCompare(a.date+(a.time||"")));
+  if(!list.length)return "miss";
+  const top=list[0];
+  let seen="";try{seen=localStorage.getItem(LS_NOTICE)||"";}catch(e){}
+  if(seen===noticeKey(top))return "seen";
+  if(document.getElementById&&document.getElementById("noticeOverlay"))return "shown";   // 已经在弹了就别再叠一个
+  showNotice(top);
+  return "shown";
+}
+function showNotice(v){
+  const ov=document.createElement("div");ov.className="overlay";ov.id="noticeOverlay";
+  if(ov.style)ov.style.zIndex="200";
+  ov.innerHTML='<div class="overlay-box" style="max-width:520px"><div class="overlay-head"><h3>更新公告</h3></div>'+
+    '<div style="font-size:12px;color:#889;margin:0 0 6px">'+escapeHtml(v.date||"")+(v.time?" "+escapeHtml(v.time):"")+'</div>'+
+    '<div style="font-weight:700;font-size:15px;margin-bottom:8px">'+escapeHtml(v.title||"")+'</div>'+
+    '<ul style="margin:0;padding-left:18px;max-height:44vh;overflow:auto;font-size:13.5px;line-height:1.8">'+
+    (v.notes||[]).map(n=>"<li>"+escapeHtml(n)+"</li>").join("")+'</ul>'+
+    '<div class="ed-actions" style="flex-direction:column;align-items:stretch;margin-top:12px">'+
+    '<button class="btn main" id="noticeOk">我知道了，开始刷题</button>'+
+    '<button class="btn ghost" id="noticeAll">查看全部更新记录</button></div></div>';
+  document.body.appendChild(ov);
+  const okBtn=ov.querySelector("#noticeOk"),allBtn=ov.querySelector("#noticeAll");
+  if(okBtn)okBtn.onclick=()=>{try{localStorage.setItem(LS_NOTICE,noticeKey(v));}catch(e){}ov.remove();};
+  if(allBtn)allBtn.onclick=showChangelog;
+}
 function currentAppVersion(){try{if(window.AppShell&&window.AppShell.version)return String(window.AppShell.version());}catch(e){}return "";}
 async function fetchApkInfo(){try{return await (await fetch("data/apk.json?t="+Date.now(),{cache:"no-store"})).json();}catch(e){return null;}}
 function snoozeApk(ver){try{localStorage.setItem(LS_APKSNOOZE,JSON.stringify({v:ver,until:Date.now()+12*3600*1000}));}catch(e){}}

@@ -12,7 +12,7 @@ function makeRuntime(){
  function el(tag="div",id=""){return {tagName:String(tag).toUpperCase(),id,value:"",textContent:"",innerHTML:"",checked:false,children:[],style:{},dataset:{},lastChild:null,offsetHeight:0,classList:{add(){},remove(){},toggle(){},contains(){return false}},firstChild:{classList:{add(){}}},addEventListener(){},appendChild(x){this.children.push(x)},insertBefore(){},remove(){},querySelector(){return null},querySelectorAll(){return[]},setAttribute(){},closest(){return label}}}
  for(const id of ["screenCatalog","screenHome","screenQuiz","screenResult","filterType","filterSource","qBody","chapterBox","homeTitle","homeStats","homeResume","border","searchInput","searchResults","stem","options","analysis","quizActions","qProgress","qScore","examTimer","btnFav","noteBox","resultRate","resultText","resultComment","settingsOverlay","darkToggle","fontRange","autoNextToggle","bankSelect","catalogList","btnResume","homeResumeTxt","cardGrid","btnSubmitExam","lockPanel"])elements.set(id,el("div",id));
  const document={body:{classList:{toggle(){},contains(){return false}},appendChild(){}},documentElement:{style:{setProperty(){}}},addEventListener(){},getElementById:id=>elements.get(id)||null,querySelector(sel){if(sel.startsWith("#"))return elements.get(sel.slice(1))||null;return null},querySelectorAll(){return[]},createElement:t=>el(t)};
- const ctx={console,setTimeout,clearTimeout,setInterval,clearInterval,fetch:async(url)=>{const p=String(url).split("?")[0];const asset=p.match(/data\/banks\/([^/]+)$/);if(asset)return {ok:true,json:async()=>bank(asset[1])};return {ok:false}},window:{},document,localStorage:{getItem:k=>Object.prototype.hasOwnProperty.call(store,k)?store[k]:null,setItem:(k,v)=>store[k]=String(v),removeItem:k=>delete store[k]},crypto:{subtle:{digest:async()=>new ArrayBuffer(32)}},TextEncoder,TextDecoder,Uint8Array,btoa:s=>Buffer.from(s,"binary").toString("base64"),atob:s=>Buffer.from(s,"base64").toString("binary"),Blob:function(){},URL:{createObjectURL:()=>"blob:test"},FileReader:function(){},File:function(){},Array,Set,Map,Date,Math,JSON,String,Number,Object};
+ const ctx={console,setTimeout,clearTimeout,setInterval,clearInterval,fetch:async(url)=>{const p=String(url).split("?")[0];const asset=p.match(/data\/banks\/([^/]+)$/);if(asset)return {ok:true,json:async()=>bank(asset[1])};if(p.endsWith("data/changelog.json"))return {ok:true,json:async()=>JSON.parse(fs.readFileSync(path.join(ROOT,"data","changelog.json"),"utf8"))};return {ok:false}},window:{},document,localStorage:{getItem:k=>Object.prototype.hasOwnProperty.call(store,k)?store[k]:null,setItem:(k,v)=>store[k]=String(v),removeItem:k=>delete store[k]},crypto:{subtle:{digest:async()=>new ArrayBuffer(32)}},TextEncoder,TextDecoder,Uint8Array,btoa:s=>Buffer.from(s,"binary").toString("base64"),atob:s=>Buffer.from(s,"base64").toString("binary"),Blob:function(){},URL:{createObjectURL:()=>"blob:test"},FileReader:function(){},File:function(){},Array,Set,Map,Date,Math,JSON,String,Number,Object};
  ctx.globalThis=ctx;vm.createContext(ctx);vm.runInContext(APP,ctx);return {ctx,store,elements};
 }
 function ev(rt,code){return vm.runInContext(code,rt.ctx)}
@@ -50,7 +50,7 @@ test("site files and release metadata are internally consistent",()=>{
  for(const b of idx.banks){if(b.docs||!b.file)continue;assert.ok(fs.existsSync(path.join(ROOT,"data","banks",b.file)),b.file);const d=bank(b.file);assert.equal(d.bankId,b.id,"bankId mismatch "+b.file);}
  const log=JSON.parse(fs.readFileSync(path.join(ROOT,"data","changelog.json"),"utf8")).entries;
  assert.ok(log.length>=5);assert.ok(log[0].date>="2026-12-19");assert.ok(log[0].notes.length>=1);
- assert.ok(fs.existsSync(path.join(ROOT,"sw.js")));assert.match(fs.readFileSync(path.join(ROOT,"sw.js"),"utf8"),/yuhan-shell-v5/);
+ assert.ok(fs.existsSync(path.join(ROOT,"sw.js")));assert.match(fs.readFileSync(path.join(ROOT,"sw.js"),"utf8"),/yuhan-shell-v6/);
  const sw=fs.readFileSync(path.join(ROOT,"sw.js"),"utf8");assert.match(sw,/self\.registration\.scope/);assert.match(sw,/rel\.startsWith\("data\/"\)/);assert.match(sw,/rel\.endsWith\("\.apk"\)/);
 });
 test("all shipped fill and short answers are non-empty strings",()=>{
@@ -365,4 +365,25 @@ test("settings opens on a data backup card that also reaches sync",()=>{
  assert.match(html,/数据备份与同步/);
  const app=fs.readFileSync(path.join(ROOT,"app.js"),"utf8");
  for(const id of ["btnBackupTop","btnRestoreTop","btnSyncTop"])assert.ok(app.includes('"#'+id+'"'),id+" 未在 app.js 里接线");
+});
+
+test("update notice blocks first open until acknowledged",async()=>{
+ const rt=makeRuntime();
+ const log=JSON.parse(fs.readFileSync(path.join(ROOT,"data","changelog.json"),"utf8")).entries;
+ const top=log.slice().sort((a,b)=>(b.date+(b.time||"")).localeCompare(a.date+(a.time||"")))[0];
+ rt.ctx.document.body.appendChild=function(x){this._last=x;};
+ assert.equal(await ev(rt,"checkNotice()"),"shown");
+ const html=rt.ctx.document.body._last.innerHTML;
+ assert.ok(html.includes(top.title),"公告标题应是最新一条");
+ assert.ok(top.notes.every(n=>html.includes(n.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])))),"公告应列出最新一条的全部要点");
+ assert.match(html,/id="noticeOk"/);assert.match(html,/我知道了/);
+ assert.match(html,/id="noticeAll"/);
+ rt.store[ev(rt,'LS_NOTICE')]=ev(rt,"noticeKey("+JSON.stringify(top)+")");
+ assert.equal(await ev(rt,"checkNotice()"),"seen","确认过同一条就不再弹");
+ rt.store[ev(rt,'LS_NOTICE')]="2000-01-01 00:00";
+ assert.equal(await ev(rt,"checkNotice()"),"shown","有新条目就再弹");
+ rt.ctx.fetch=async()=>({ok:false,json:async()=>({})});
+ assert.equal(await ev(rt,"checkNotice()"),"miss","没网时静默放行，不挡着刷题");
+ assert.match(APP,/checkNotice\(\)\.then\(\(\)=>checkApkUpdate\(\)\)/, "init 里公告先于版本检查");
+ assert.match(APP,/noticeOverlay"\)return true/, "返回键不该关掉公告");
 });
