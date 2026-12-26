@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=20261224c">
+<link rel="stylesheet" href="style.css?v=20261226a">
 </head>
 <body>
 <!-- 刷题：题库列表 -->
@@ -138,6 +138,12 @@
   </header>
   <div id="settingsBankInfo" class="muted-line"></div>
   <div class="settings-card">
+    <div class="setting-row"><span><b>数据备份与同步</b><br><span class="muted-line">换手机、多台设备、误删恢复都从这里进</span></span></div>
+    <div class="setting-row"><span>备份进度到文件</span><button id="btnBackupTop" class="btn main sm">备份</button></div>
+    <div class="setting-row"><span>从备份恢复（选文件或粘贴）</span><button id="btnRestoreTop" class="btn ghost sm">恢复</button></div>
+    <div class="setting-row"><span>同步码（另一台设备）</span><button id="btnSyncTop" class="btn ghost sm">生成</button></div>
+  </div>
+  <div class="settings-card">
     <div class="setting-row"><span>答对自动下一题</span><label class="switch"><input type="checkbox" id="autoNextToggle"><span class="slider"></span></label></div>
     <div class="setting-row"><span>填空题自动判分</span><label class="switch"><input type="checkbox" id="fillAutoToggle"><span class="slider"></span></label></div>
     <div class="setting-row"><span>选项乱序</span><label class="switch"><input type="checkbox" id="shuffleOptToggle"><span class="slider"></span></label></div>
@@ -187,6 +193,6 @@
   </div>
 </div>
 
-<script src="app.js?v=20261224c"></script>
+<script src="app.js?v=20261226a"></script>
 </body>
 </html>

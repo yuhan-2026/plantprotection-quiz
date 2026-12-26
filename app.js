@@ -766,19 +766,43 @@ async function loadAllBanks(){
     return {id:meta.id,title,questions:makeBank(meta.id,title,data.questions||[]).questions};}));
   _allBanksCache=list;return list;}
 
+// 导出前让用户自己命名：文件名去掉系统不允许的字符，扩展名自动补上
+function sanitizeFileName(name,fallback,ext){
+  let s=String(name==null?"":name).replace(/[\\/:*?"<>|\r\n\t]/g,"").replace(/^\.+/,"").trim().slice(0,80);
+  if(!s)s=String(fallback||"导出");
+  const suffix=String(ext||"");
+  if(suffix&&s.toLowerCase().slice(-suffix.length)!==suffix.toLowerCase())s+=suffix;
+  return s;}
+function askFileName(title,defName,ext,onOk){
+  const full=sanitizeFileName(defName,defName,ext);
+  const ov=document.createElement("div");ov.className="overlay";
+  ov.innerHTML='<div class="overlay-box"><div class="overlay-head"><h3>'+escapeHtml(title)+'</h3><button class="ibtn" id="fnClose">×</button></div>'+
+    '<p class="muted-line">文件名可以自己改，空的字符会自动去掉'+escapeHtml(ext)+" 会帮你补上。</p>"+
+    '<input id="fnInput" class="ed-field" style="width:100%" value="'+escapeHtml(full)+'">'+
+    '<div class="ed-actions"><button class="btn ghost" id="fnCancel">取消</button><button class="btn main" id="fnOk">导出</button></div></div>';
+  document.body.appendChild(ov);
+  const inp=ov.querySelector("#fnInput");
+  const close=()=>ov.remove();
+  ov.querySelector("#fnClose").onclick=close;ov.querySelector("#fnCancel").onclick=close;
+  ov.querySelector("#fnOk").onclick=()=>{const name=sanitizeFileName(inp&&inp.value,defName,ext);close();onOk(name);};
+  if(inp&&inp.focus)inp.focus();
+}
 function downloadText(name,text){const blob=new Blob([text],{type:"text/plain;charset=utf-8"});const a=document.createElement("a");
   a.href=URL.createObjectURL(blob);a.download=name;a.click();}
 function downloadJson(name,obj){const blob=new Blob([JSON.stringify(obj,null,2)],{type:"application/json;charset=utf-8"});const a=document.createElement("a");
   a.href=URL.createObjectURL(blob);a.download=name;a.click();}
-async function exportAllBanksJson(){toast("正在整理全部题库…");const banks=await loadAllBanks();
-  const payload={app:"quizstore-bank",version:1,exportedAt:new Date().toISOString(),title:"全部题库",
-    banks:banks.map(b=>({id:b.id,title:b.title,questions:b.questions}))};
-  downloadJson("全部题库-"+dateKey(Date.now())+".json",payload);toast("已导出 JSON（"+banks.length+" 个题库）");}
+async function exportAllBanksJson(){const banks=await loadAllBanks();
+  askFileName("导出全部题库","全部题库-"+dateKey(Date.now()),".json",name=>{
+    const payload={app:"quizstore-bank",version:1,exportedAt:new Date().toISOString(),title:"全部题库",
+      banks:banks.map(b=>({id:b.id,title:b.title,questions:b.questions}))};
+    downloadJson(name,payload);toast("已导出 "+name+"（"+banks.length+" 个题库）");});}
 function exportCurrentBankJson(){if(!B){toast("先进入一个题库");return;}
   const payload={app:"quizstore-bank",version:1,exportedAt:new Date().toISOString(),title:B.title,questions:B.questions};
-  downloadJson((B.title||"题库")+"-"+dateKey(Date.now())+".json",payload);toast("已导出本题库 JSON（"+B.questions.length+" 题）");}
+  askFileName("导出本题库 JSON",(B.title||"题库")+"-"+dateKey(Date.now()),".json",name=>{
+    downloadJson(name,payload);toast("已导出 "+name+"（"+B.questions.length+" 题）");});}
 
-async function exportQuestions(onlyWrong){
+async function exportQuestions(onlyWrong,name){
+  if(!name){askFileName(onlyWrong?"导出错题报告":"导出全部题目",onlyWrong?"错题报告":"题库导出",".txt",n=>exportQuestions(onlyWrong,n));return;}
   toast("正在整理全部题库…");
   const banks=await loadAllBanks();
   let totalQ=0,answered=0,right=0,wrongTotal=0;
@@ -807,7 +831,7 @@ async function exportQuestions(onlyWrong){
     if(q.analysis)txt+="   解析："+q.analysis+"\n";
     if(st.myAns[q.id])txt+="   我的作答："+st.myAns[q.id]+"\n";
     if(st.notes[q.id])txt+="   我的笔记："+st.notes[q.id]+"\n";txt+="\n";});
-  downloadText(onlyWrong?"错题报告.txt":"题库导出.txt",txt);}
+  downloadText(name,txt);toast("已导出 "+name);}
 function exportWrong(){return exportQuestions(true);}
 
 function answeredCount(){const st=bs(B.bankId);return B.questions.filter(q=>st.results[q.id]).length;}
@@ -913,7 +937,10 @@ function bind(){
   const _ej=$("#btnExportJson");if(_ej)_ej.onclick=()=>exportAllBanksJson();
   const _ebj=$("#btnExportBankJson");if(_ebj)_ebj.onclick=exportCurrentBankJson;
   const _bk=$("#btnBackup");if(_bk)_bk.onclick=exportBackup;
-  const _rs=$("#btnRestore");if(_rs)_rs.onclick=()=>{const f=$("#restoreFile");if(f)f.click();};
+  const _bkt=$("#btnBackupTop");if(_bkt)_bkt.onclick=exportBackup;
+  const _rst=$("#btnRestoreTop");if(_rst)_rst.onclick=openRestoreDialog;
+  const _sct=$("#btnSyncTop");if(_sct)_sct.onclick=openSyncCode;
+  const _rs=$("#btnRestore");if(_rs)_rs.onclick=openRestoreDialog;
   const _rf=$("#restoreFile");if(_rf)_rf.onchange=e=>{if(e.target.files&&e.target.files[0])chooseRestoreFile(e.target.files[0]);e.target.value="";};
   const _st=$("#btnStats");if(_st)_st.onclick=()=>openStats();
   const _rn=$("#btnRuns");if(_rn)_rn.onclick=openRuns;
@@ -1114,12 +1141,13 @@ const LS_LASTBACKUP="quizstore_lastbackup", LS_BACKUP_SNOOZE="quizstore_backupsn
 function backupPayload(){return {app:"quizstore",version:1,exportedAt:new Date().toISOString(),
   settings:DB.settings,banks:DB.banks,custom:DB.custom,edits:DB.edits,deletions:DB.deletions,reports:DB.reports,runs:DB.runs};}
 function exportBackup(){
-  const payload=backupPayload();
-  const blob=new Blob([JSON.stringify(payload,null,1)],{type:"application/json"});
   const d=new Date(),stamp=d.getFullYear()+String(d.getMonth()+1).padStart(2,"0")+String(d.getDate()).padStart(2,"0");
-  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="刷题备份-"+stamp+".json";a.click();
-  try{localStorage.setItem(LS_LASTBACKUP,String(Date.now()));}catch(e){}
-  toast("备份已导出");
+  askFileName("导出备份","刷题备份-"+stamp,".json",name=>{
+    const payload=backupPayload();
+    const blob=new Blob([JSON.stringify(payload,null,1)],{type:"application/json"});
+    const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();
+    try{localStorage.setItem(LS_LASTBACKUP,String(Date.now()));}catch(e){}
+    toast("已备份到 "+name);});
 }
 function checkBackupReminder(){
   if(DB.settings.backupRemind===false)return;
@@ -1162,27 +1190,55 @@ function mergeBackup(cur,imp){
   out.runs=(out.runs||[]).sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,60);
   return out;
 }
-function chooseRestoreFile(file){
-  const rd=new FileReader();rd.onload=()=>{
-    let d;try{d=JSON.parse(rd.result);}catch(e){toast("文件不是有效 JSON："+e.message);return;}
-    if(!d||typeof d!=="object"||(!d.banks&&!d.custom)){toast("这不是刷题备份文件");return;}
-    const ov=document.createElement("div");ov.className="overlay";
-    ov.innerHTML='<div class="overlay-box"><div class="overlay-head"><h3>恢复备份</h3><button class="ibtn" id="rsClose">×</button></div>'+
-      '<p class="muted-line">备份包含：'+Object.keys(d.banks||{}).length+' 个题库进度、'+((d.custom||[]).length)+' 个自定义题库、'+((d.runs||[]).length)+' 条练习记录。</p>'+
-      '<div class="ed-actions" style="flex-direction:column;align-items:stretch">'+
-      '<button class="btn main" id="rsMerge">合并（保留本机已有进度，补入备份内容）</button>'+
-      '<button class="btn ghost" id="rsOver">覆盖（替换本机全部数据）</button>'+
-      '<button class="btn ghost" id="rsCancel">取消</button></div></div>';
-    document.body.appendChild(ov);
-    const close=()=>ov.remove();ov.querySelector("#rsClose").onclick=close;ov.querySelector("#rsCancel").onclick=close;
-    const done=()=>{invalidateAllBanks();touchHayText();saveDB();applySettings();loadCatalog().then(()=>{if(B&&B.bankId&&CATALOG.some(x=>x.id===B.bankId)){enterBank(B.bankId);}else{renderCatalog();showCatalog();}toast("备份已恢复");});};
-    window.__restoreDone=done;
-    ov.querySelector("#rsMerge").onclick=()=>{DB=mergeBackup(DB,d);close();done();};
-    ov.querySelector("#rsOver").onclick=()=>{
-      const nd=defaultDB();nd.settings=Object.assign(defaultSettings(),d.settings||{});nd.banks=d.banks||{};nd.custom=Array.isArray(d.custom)?d.custom:[];nd.edits=d.edits||{};nd.deletions=d.deletions||{};nd.reports=Array.isArray(d.reports)?d.reports:[];nd.runs=Array.isArray(d.runs)?d.runs:[];
-      DB=nd;close();done();};
-  };rd.readAsText(file,"utf-8");
+// 恢复备份：壳里的 WebView 没有文件选择器（onShowFileChooser 没实现），所以除了选文件，
+// 还必须能直接把备份内容粘进来；粘贴框同时认备份 JSON 和同步码，用户不用分辨格式。
+function restoreApplyData(d,overwrite){
+  if(!d||typeof d!=="object"||(!d.banks&&!d.custom)){toast("这不是刷题备份");return false;}
+  if(overwrite){const nd=defaultDB();nd.settings=Object.assign(defaultSettings(),d.settings||{});
+    nd.banks=d.banks||{};nd.custom=Array.isArray(d.custom)?d.custom:[];nd.edits=d.edits||{};nd.deletions=d.deletions||{};
+    nd.reports=Array.isArray(d.reports)?d.reports:[];nd.runs=Array.isArray(d.runs)?d.runs:[];DB=nd;}
+  else DB=mergeBackup(DB,d);
+  invalidateAllBanks();touchHayText();saveDB();applySettings();
+  loadCatalog().then(()=>{if(B&&B.bankId&&CATALOG.some(x=>x.id===B.bankId))enterBank(B.bankId);
+    else{renderCatalog();showCatalog();}toast("备份已恢复："+Object.keys(d.banks||{}).length+" 个题库进度");});
+  return true;}
+async function restoreApplyText(text,overwrite){
+  const raw=String(text==null?"":text).trim();
+  if(!raw){toast("还没有内容");return false;}
+  let d=null;
+  try{d=JSON.parse(raw);}
+  catch(e){
+    try{d=await decodeSync(raw);}                                  // 同步码也能直接贴进来
+    catch(e2){toast("内容既不是备份文件也不是同步码："+(e2&&e2.message||"格式不认"));return false;}
+  }
+  return restoreApplyData(d,overwrite);}
+function openRestoreDialog(){
+  const ov=document.createElement("div");ov.className="overlay";
+  ov.innerHTML='<div class="overlay-box" style="max-width:560px"><div class="overlay-head"><h3>恢复备份</h3><button class="ibtn" id="rsClose">×</button></div>'+
+    '<p class="muted-line">点「选文件」，或者把备份内容整段粘到下面——备份 JSON 和同步码都认。合并＝保留本机已有进度，只补入备份里独有 的；覆盖＝整套换成备份的内容。</p>'+
+    '<textarea id="rsText" class="ed-field" style="min-height:110px;font-size:12px;word-break:break-all" placeholder="在这里粘贴备份内容"></textarea>'+
+    '<div class="filter-line"><button class="btn ghost sm" id="rsPick">选文件</button><button class="btn main sm" id="rsMerge">合并</button><button class="btn ghost sm" id="rsOver">覆盖</button></div>'+
+    '<div class="muted-line" id="rsInfo"></div></div>';
+  document.body.appendChild(ov);
+  const box=ov.querySelector("#rsText"),info=ov.querySelector("#rsInfo"),pick=ov.querySelector("#rsPick");
+  const close=()=>ov.remove();
+  ov.querySelector("#rsClose").onclick=close;
+  pick.onclick=()=>{
+    const f=document.createElement("input");f.type="file";f.accept="application/json,.json,.txt,text/plain";
+    f.onchange=()=>{const file=f.files&&f.files[0];if(!file)return;const rd=new FileReader();
+      rd.onload=()=>{box.value=String(rd.result||"");info.textContent="已读入 "+box.value.length+" 字符";};
+      rd.onerror=()=>{info.textContent="读文件失败，请改用粘贴";};
+      rd.readAsText(file,"utf-8");};
+    f.click();};
+  ov.querySelector("#rsMerge").onclick=async()=>{if(await restoreApplyText(box.value,false))close();};
+  ov.querySelector("#rsOver").onclick=async()=>{if(await restoreApplyText(box.value,true))close();};
 }
+function chooseRestoreFile(file){
+  const rd=new FileReader();
+  rd.onload=()=>{restoreApplyText(rd.result,false);};
+  rd.readAsText(file,"utf-8");
+}
+
 function storageBytes(){let total=(localStorage.getItem(LS_DATA)||"").length;
   bankCacheIds().forEach(id=>{total+=(localStorage.getItem(LS_BANK_PREFIX+id)||"").length;});return total;}
 function fmtBytes(n){return n>1048576?(n/1048576).toFixed(2)+" MB":n>1024?(n/1024).toFixed(1)+" KB":n+" B";}
@@ -1354,20 +1410,177 @@ async function openFavBook(){
     downloadText("收藏导出.txt",txt);};
   refresh();
 }
-// 手动云同步：把全部数据编成同步码，在另一台设备粘贴导入
-function encodeSync(obj){return btoa(unescape(encodeURIComponent(JSON.stringify(obj))));}
-function decodeSync(str){return JSON.parse(decodeURIComponent(escape(atob(String(str||"").replace(/\s+/g,"")))));}
+// 手动云同步：把全部数据编成同步码，在另一台设备粘贴或读文件导入
+// 同步码 v2：二进制打包。题号按后缀排序做增量（相邻题号只占 1 字节），时间按天/分钟存，
+// 浏览器支持时再 gzip 一遍。老版是「整份 JSON 转 base64」，满进度 2804 题 35 万字符，选都选不动。
+const SYNC_V2="YQ2-", SYNC_V2GZ="YQ2G-";
+const SYNC_DAY_BASE=10957;      // 2000-01-01 距 1970-01-01 的天数
+const SYNC_MIN_BASE=28377600;   // 2024-01-01 距 1970-01-01 的分钟数
+function utf8ToBytes(s){if(typeof TextEncoder!=="undefined")return new TextEncoder().encode(String(s==null?"":s));
+  const out=[];const str=String(s==null?"":s);
+  for(let i=0;i<str.length;i++){const c=str.charCodeAt(i);
+    if(c<128)out.push(c);else if(c<2048)out.push(192|(c>>6),128|(c&63));else out.push(224|(c>>12),128|((c>>6)&63),128|(c&63));}
+  return new Uint8Array(out);}
+function utf8FromBytes(b){if(typeof TextDecoder!=="undefined")return new TextDecoder().decode(b);
+  let s="";for(let i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return decodeURIComponent(escape(s));}
+function b64Encode(bytes){let s="";const CH=0x8000;
+  for(let i=0;i<bytes.length;i+=CH)s+=String.fromCharCode.apply(null,bytes.subarray(i,i+CH));return btoa(s);}
+function b64Decode(str){const clean=String(str||"").replace(/[^A-Za-z0-9+/=_-]/g,"").replace(/-/g,"+").replace(/_/g,"/");
+  if(!clean)throw new Error("同步码里没有内容");const bin=atob(clean);const out=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);return out;}
+// 进度时间按「本地日期」存，换设备换时区也是同一天；恢复时落在当天 12:00，不会跨日
+function syncDayNo(ts){const d=new Date(+ts||0);const day=Math.floor((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(1970,0,1))/864e5);
+  return Math.max(0,day-SYNC_DAY_BASE);}
+function syncDayTs(n){const d=new Date((n+SYNC_DAY_BASE)*864e5);return new Date(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),12,0,0).getTime();}
+function syncMinNo(ts){return Math.max(0,Math.round((+ts||0)/6e4)-SYNC_MIN_BASE);}
+function syncMinTs(n){return (n+SYNC_MIN_BASE)*6e4;}
+function syncWriteBytes(){const a=[];return {a,
+  u8(v){a.push(v&255);return this;},
+  num(n){n=Math.max(0,Math.floor(+n||0));while(n>=128){a.push((n%128)|128);n=Math.floor(n/128);}a.push(n);return this;},
+  str(s){const b=utf8ToBytes(s);this.num(b.length);for(let i=0;i<b.length;i++)a.push(b[i]);return this;},
+  json(v){return this.str(JSON.stringify(v==null?null:v));},
+  out(){return new Uint8Array(a);}};}
+function syncReadBytes(bytes){let i=0;const bad=()=>new Error("同步码不完整或已损坏");return {
+  u8(){if(i>=bytes.length)throw bad();return bytes[i++];},
+  num(){let n=0,m=1,b,k=0;do{if(i>=bytes.length)throw bad();b=bytes[i++];n+=(b%128)*m;m*=128;k++;if(k>8)throw bad();}while(b>=128);return n;},
+  str(){const n=this.num();if(i+n>bytes.length)throw bad();const s=utf8FromBytes(bytes.slice(i,i+n));i+=n;return s;},
+  json(){return JSON.parse(this.str());},bytes(n){if(i+n>bytes.length)throw bad();const b=bytes.slice(i,i+n);i+=n;return b;}};}
+function syncCommonPrefix(ids){if(!ids.length)return "";let pre=String(ids[0]);
+  ids.forEach(id=>{const s=String(id);let k=0;while(k<pre.length&&k<s.length&&pre[k]===s[k])k++;pre=pre.slice(0,k);});return pre;}
+// 题号能拆成「公共前缀 + 纯数字」就用数字，否则整串存（题库 id 前缀不统一，不能写死 bankId+"-"）
+function syncQNum(pre,id){const s=String(id);if(!pre||s.slice(0,pre.length)!==pre)return -1;
+  const rest=s.slice(pre.length);if(!/^\d{1,7}$/.test(rest))return -1;const n=+rest;return String(n)===rest?n:-1;}
+function syncWriteQMap(w,pre,map,writeVal){
+  const nums=[],strs=[];
+  Object.keys(map||{}).forEach(k=>{const v=map[k];if(v===undefined)return;
+    const n=syncQNum(pre,k);if(n>=0)nums.push([n,v]);else strs.push([k,v]);});
+  nums.sort((x,y)=>x[0]-y[0]);
+  w.num(nums.length);let last=0;nums.forEach(p=>{w.num(p[0]-last);last=p[0];});
+  nums.forEach(p=>writeVal(w,p[1]));
+  w.num(strs.length);strs.forEach(p=>{w.str(p[0]);writeVal(w,p[1]);});}
+function syncReadQMap(r,pre,readVal){
+  const out={},keys=[];let n=r.num(),last=0;
+  for(let i=0;i<n;i++){last+=r.num();keys.push(pre+String(last));}
+  for(let i=0;i<n;i++)out[keys[i]]=readVal(r);
+  const m=r.num();
+  for(let i=0;i<m;i++)out[r.str()]=readVal(r);
+  return out;}
+function syncWriteQArr(w,pre,arr){
+  const nums=[],strs=[];
+  (arr||[]).forEach(k=>{if(k==null)return;const n=syncQNum(pre,k);if(n>=0)nums.push(n);else strs.push(String(k));});
+  nums.sort((x,y)=>x-y);w.num(nums.length);let last=0;nums.forEach(n=>{w.num(n-last);last=n;});
+  w.num(strs.length);strs.forEach(k=>w.str(k));}
+function syncReadQArr(r,pre){
+  const out=[];let n=r.num(),last=0;
+  for(let i=0;i<n;i++){last+=r.num();out.push(pre+String(last));}
+  const m=r.num();for(let i=0;i<m;i++)out.push(r.str());
+  return out;}
+function syncWriteQid(w,pre,id){const n=syncQNum(pre,id);if(n>=0){w.u8(0);w.num(n);}else{w.u8(1);w.str(id);}}
+function syncReadQid(r,pre){return r.u8()===0?pre+String(r.num()):r.str();}
+function syncPack(pl){
+  const w=syncWriteBytes();const banks=(pl&&pl.banks)||{};
+  w.u8(2);w.str("quizstore");w.num(syncMinNo(Date.now()));
+  w.json(pl.settings||{});w.json(pl.custom||[]);w.json(pl.edits||{});w.json(pl.deletions||{});w.json(pl.reports||[]);w.json(pl.runs||[]);
+  const ids=Object.keys(banks);w.num(ids.length);
+  ids.forEach(bid=>{
+    const st=banks[bid]||{};w.str(bid);
+    const qidPool=[];
+    ["results","notes","myAns","doneAt","wrongCnt","srs","picks"].forEach(k=>Object.keys(st[k]||{}).forEach(q=>qidPool.push(String(q))));
+    ["wrong","fav"].forEach(k=>(st[k]||[]).forEach(q=>qidPool.push(String(q))));
+    Object.keys(st.lastPos||{}).forEach(m=>{if(st.lastPos[m]!=null)qidPool.push(String(st.lastPos[m]));});
+    const pre=syncCommonPrefix(qidPool);w.str(pre);
+    syncWriteQMap(w,pre,st.results,(x,v)=>x.u8(v==="right"?1:v==="wrong"?2:0));
+    syncWriteQMap(w,pre,st.doneAt,(x,v)=>x.num(syncDayNo(v)));
+    syncWriteQMap(w,pre,st.wrongCnt,(x,v)=>x.num(v||0));
+    syncWriteQMap(w,pre,st.srs,(x,v)=>x.u8((v&&v.lv)||0).u8((v&&v.streak)||0).num(syncMinNo(v&&v.next)));
+    syncWriteQMap(w,pre,st.picks,(x,v)=>{const arr=Array.isArray(v)?v:[];x.num(arr.length);arr.forEach(o=>x.u8(Math.max(0,Math.min(255,+o||0))));});
+    syncWriteQMap(w,pre,st.notes,(x,v)=>x.str(v||""));
+    syncWriteQMap(w,pre,st.myAns,(x,v)=>x.str(v||""));
+    syncWriteQArr(w,pre,st.wrong);syncWriteQArr(w,pre,st.fav);
+    const lp=st.lastPos||{},modes=Object.keys(lp).filter(m=>lp[m]!=null);
+    w.num(modes.length);modes.forEach(m=>{w.str(m);syncWriteQid(w,pre,lp[m]);});
+  });
+  return w.out();
+}
+function syncUnpack(bytes){
+  const r=syncReadBytes(bytes);const ver=r.u8();if(ver!==2)throw new Error("同步码版本不认识（"+ver+"）");
+  if(r.str()!=="quizstore")throw new Error("这不是刷题 App 的同步码");
+  const out={app:"quizstore",version:2,exportedAt:new Date(syncMinTs(r.num())).toISOString(),banks:{}};
+  out.settings=r.json();out.custom=r.json();out.edits=r.json();out.deletions=r.json();out.reports=r.json();out.runs=r.json();
+  const n=r.num();
+  for(let i=0;i<n;i++){
+    const bid=r.str(),pre=r.str(),st=emptyProgress();
+    st.results=syncReadQMap(r,pre,x=>{const v=x.u8();return v===1?"right":v===2?"wrong":undefined;});
+    Object.keys(st.results).forEach(k=>{if(st.results[k]===undefined)delete st.results[k];});
+    st.doneAt=syncReadQMap(r,pre,x=>syncDayTs(x.num()));
+    st.wrongCnt=syncReadQMap(r,pre,x=>x.num());
+    st.srs=syncReadQMap(r,pre,x=>({lv:x.u8(),streak:x.u8(),next:syncMinTs(x.num())}));
+    st.picks=syncReadQMap(r,pre,x=>{const c=x.num(),arr=[];for(let k=0;k<c;k++)arr.push(x.u8());return arr;});
+    st.notes=syncReadQMap(r,pre,x=>x.str());
+    st.myAns=syncReadQMap(r,pre,x=>x.str());
+    st.wrong=syncReadQArr(r,pre);st.fav=syncReadQArr(r,pre);
+    const m=r.num();
+    for(let k=0;k<m;k++){const mode=r.str();st.lastPos[mode]=syncReadQid(r,pre);}
+    out.banks[bid]=st;
+  }
+  return out;
+}
+function gzipBytes(bytes){
+  if(typeof CompressionStream==="undefined"||typeof Response==="undefined"||typeof Blob==="undefined")return Promise.resolve(null);
+  try{return new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer()
+    .then(b=>new Uint8Array(b)).catch(()=>null);}catch(e){return Promise.resolve(null);}
+}
+function gunzipBytes(bytes){
+  if(typeof DecompressionStream==="undefined"||typeof Response==="undefined"||typeof Blob==="undefined")
+    return Promise.reject(new Error("这台设备的浏览器太旧，解不开压缩过的同步码；请让对方改发未压缩版"));
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()
+    .then(b=>new Uint8Array(b));
+}
+function encodeSync(obj){const bytes=syncPack(obj);
+  return gzipBytes(bytes).then(gz=>gz?SYNC_V2GZ+b64Encode(gz):SYNC_V2+b64Encode(bytes));}
+async function decodeSync(str){
+  const s=String(str||"").replace(/\s+/g,"");
+  if(s.indexOf(SYNC_V2GZ)===0){const raw=await gunzipBytes(b64Decode(s.slice(SYNC_V2GZ.length)));if(raw[0]!==2)throw new Error("同步码版本不认识");return syncUnpack(raw);}
+  if(s.indexOf(SYNC_V2)===0)return syncUnpack(b64Decode(s.slice(SYNC_V2.length)));
+  if(!s)throw new Error("还没有内容");
+  try{return JSON.parse(decodeURIComponent(escape(atob(s))));}   // 老版同步码（整份 JSON 转 base64）仍可导入
+  catch(e){throw new Error("这串码既不是新版同步码，也不是老版的；可能复制时被截断或混入了别的文字");}
+}
+function syncSummaryText(){const p=backupPayload();let answered=0,wrong=0,notes=0;
+  Object.keys(p.banks||{}).forEach(bid=>{const st=p.banks[bid]||{};answered+=Object.keys(st.results||{}).length;wrong+=(st.wrong||[]).length;notes+=Object.keys(st.notes||{}).length;});
+  return "已做 "+answered+" 题、错题 "+wrong+" 题、笔记 "+notes+" 条、练习记录 "+((p.runs||[]).length)+" 轮";}
 function openSyncCode(){
   const ov=document.createElement("div");ov.className="overlay";
   ov.innerHTML='<div class="overlay-box"><div class="overlay-head"><h3>同步码（跨设备同步）</h3><button class="ibtn" id="syClose">×</button></div>'+
-    '<p class="muted-line">生成同步码到另一台设备粘贴导入，即可同步进度、笔记、错题、收藏、编辑和题库缓存信息（不包含题库文件本身）。</p>'+
-    '<textarea id="syncCode" class="ed-field" style="min-height:110px;font-size:12px;word-break:break-all" placeholder="点「生成同步码」或在这里粘贴同步码"></textarea>'+
-    '<div class="ed-actions" style="flex-wrap:wrap"><button class="btn ghost sm" id="syGen">生成同步码</button><button class="btn ghost sm" id="syCopy">复制</button><button class="btn main sm" id="syMerge">导入合并</button><button class="btn ghost sm" id="syOver">导入覆盖</button></div></div>';
+    '<p class="muted-line">进度、笔记、错题、收藏、题目编辑和练习记录都编进一串码里（题库文件本身不传，对方打开题库时会自己下载）。新格式已经压过，满进度一般几千到一万多字符。</p>'+
+    '<div class="filter-line" style="flex-wrap:wrap"><button class="btn main sm" id="syGen">生成同步码</button><button class="btn ghost sm" id="syCopy">复制</button><button class="btn ghost sm" id="sySave">存成文件</button><button class="btn ghost sm" id="syLoad">读文件</button></div>'+
+    '<textarea id="syncCode" class="ed-field" style="min-height:96px;font-size:12px;word-break:break-all" placeholder="点「生成同步码」，或在这里粘贴另一台设备的同步码"></textarea>'+
+    '<div class="muted-line" id="syInfo"></div>'+
+    '<div class="ed-actions" style="flex-wrap:wrap"><button class="btn main sm" id="syMerge">导入合并</button><button class="btn ghost sm" id="syOver">导入覆盖</button></div>'+
+    '<input id="syFile" type="file" accept="text/plain,.txt,.json" hidden></div>';
   document.body.appendChild(ov);ov.querySelector("#syClose").onclick=()=>ov.remove();
-  const ta=ov.querySelector("#syncCode");
-  ov.querySelector("#syGen").onclick=()=>{try{ta.value=encodeSync(backupPayload());toast("同步码已生成");}catch(e){toast("生成失败："+e.message);}};
-  ov.querySelector("#syCopy").onclick=()=>{if(!ta.value){toast("先生成同步码");return;}copyText(ta.value).then(ok=>toast(ok?"同步码已复制":"复制失败，请手动全选复制"));};
-  function apply(overwrite){let d;try{d=decodeSync(ta.value);}catch(e){toast("同步码解不开："+e.message);return;}
+  const ta=ov.querySelector("#syncCode"),info=ov.querySelector("#syInfo"),file=ov.querySelector("#syFile");
+  const setInfo=t=>{if(info)info.textContent=t;};
+  setInfo(syncSummaryText());
+  ov.querySelector("#syGen").onclick=async()=>{
+    setInfo("正在打包…");
+    try{const code=await encodeSync(backupPayload());ta.value=code;
+      const gz=code.indexOf(SYNC_V2GZ)===0;
+      setInfo("已生成 "+code.length+" 字符（约 "+(code.length/1024).toFixed(1)+" KB）· "+(gz?"已压缩":"未压缩（本机浏览器不支持压缩，体积偏大但能用）")+" · "+syncSummaryText());
+      const ok=await copyText(code);toast(ok?"同步码已生成并复制":"同步码已生成，点「复制」或长按全选");
+      if(!ok&&ta.focus)ta.focus();
+    }catch(e){setInfo("生成失败："+(e&&e.message||e));toast("生成失败："+(e&&e.message||e));}
+  };
+  ov.querySelector("#syCopy").onclick=()=>{if(!ta.value){toast("先生成同步码");return;}
+    copyText(ta.value).then(ok=>{if(!ok&&ta.select)ta.select();toast(ok?"同步码已复制（"+ta.value.length+" 字符）":"自动复制失败，已全选，长按选「复制」");});};
+  ov.querySelector("#sySave").onclick=()=>{const code=ta.value;if(!code){toast("先生成或粘贴同步码");return;}
+    askFileName("保存同步码","同步码-"+dateKey(Date.now()),".txt",name=>{downloadText(name,code);toast("已保存 "+name);});};
+  if(file)file.onchange=e=>{const f=e.target.files&&e.target.files[0];if(!f)return;
+    const rd=new FileReader();rd.onload=()=>{ta.value=String(rd.result||"").replace(/\s+/g,"");setInfo("已读入 "+ta.value.length+" 字符，点「导入合并」或「导入覆盖」应用");};
+    rd.readAsText(f,"utf-8");e.target.value="";};
+  ov.querySelector("#syLoad").onclick=()=>{if(file)file.click();};
+  async function apply(overwrite){let d;
+    try{d=await decodeSync(ta.value);}catch(e){setInfo("同步码解不开："+(e&&e.message||e));toast("同步码解不开："+(e&&e.message||e));return;}
     if(!d||typeof d!=="object"||(!d.banks&&!d.custom)){toast("这不是有效的同步码");return;}
     if(overwrite){const nd=defaultDB();nd.settings=Object.assign(defaultSettings(),d.settings||{});nd.banks=d.banks||{};nd.custom=Array.isArray(d.custom)?d.custom:[];nd.edits=d.edits||{};nd.deletions=d.deletions||{};nd.reports=Array.isArray(d.reports)?d.reports:[];nd.runs=Array.isArray(d.runs)?d.runs:[];DB=nd;}
     else DB=mergeBackup(DB,d);

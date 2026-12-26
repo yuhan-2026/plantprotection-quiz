@@ -12,7 +12,7 @@ function makeRuntime(){
  function el(tag="div",id=""){return {tagName:String(tag).toUpperCase(),id,value:"",textContent:"",innerHTML:"",checked:false,children:[],style:{},dataset:{},lastChild:null,offsetHeight:0,classList:{add(){},remove(){},toggle(){},contains(){return false}},firstChild:{classList:{add(){}}},addEventListener(){},appendChild(x){this.children.push(x)},insertBefore(){},remove(){},querySelector(){return null},querySelectorAll(){return[]},setAttribute(){},closest(){return label}}}
  for(const id of ["screenCatalog","screenHome","screenQuiz","screenResult","filterType","filterSource","qBody","chapterBox","homeTitle","homeStats","homeResume","border","searchInput","searchResults","stem","options","analysis","quizActions","qProgress","qScore","examTimer","btnFav","noteBox","resultRate","resultText","resultComment","settingsOverlay","darkToggle","fontRange","autoNextToggle","bankSelect","catalogList","btnResume","homeResumeTxt","cardGrid","btnSubmitExam","lockPanel"])elements.set(id,el("div",id));
  const document={body:{classList:{toggle(){},contains(){return false}},appendChild(){}},documentElement:{style:{setProperty(){}}},addEventListener(){},getElementById:id=>elements.get(id)||null,querySelector(sel){if(sel.startsWith("#"))return elements.get(sel.slice(1))||null;return null},querySelectorAll(){return[]},createElement:t=>el(t)};
- const ctx={console,setTimeout,clearTimeout,setInterval,clearInterval,fetch:async(url)=>{const p=String(url).split("?")[0];const asset=p.match(/data\/banks\/([^/]+)$/);if(asset)return {ok:true,json:async()=>bank(asset[1])};return {ok:false}},window:{},document,localStorage:{getItem:k=>Object.prototype.hasOwnProperty.call(store,k)?store[k]:null,setItem:(k,v)=>store[k]=String(v),removeItem:k=>delete store[k]},crypto:{subtle:{digest:async()=>new ArrayBuffer(32)}},TextEncoder,Uint8Array,Blob:function(){},URL:{createObjectURL:()=>"blob:test"},FileReader:function(){},File:function(){},Array,Set,Map,Date,Math,JSON,String,Number,Object};
+ const ctx={console,setTimeout,clearTimeout,setInterval,clearInterval,fetch:async(url)=>{const p=String(url).split("?")[0];const asset=p.match(/data\/banks\/([^/]+)$/);if(asset)return {ok:true,json:async()=>bank(asset[1])};return {ok:false}},window:{},document,localStorage:{getItem:k=>Object.prototype.hasOwnProperty.call(store,k)?store[k]:null,setItem:(k,v)=>store[k]=String(v),removeItem:k=>delete store[k]},crypto:{subtle:{digest:async()=>new ArrayBuffer(32)}},TextEncoder,TextDecoder,Uint8Array,btoa:s=>Buffer.from(s,"binary").toString("base64"),atob:s=>Buffer.from(s,"base64").toString("binary"),Blob:function(){},URL:{createObjectURL:()=>"blob:test"},FileReader:function(){},File:function(){},Array,Set,Map,Date,Math,JSON,String,Number,Object};
  ctx.globalThis=ctx;vm.createContext(ctx);vm.runInContext(APP,ctx);return {ctx,store,elements};
 }
 function ev(rt,code){return vm.runInContext(code,rt.ctx)}
@@ -50,7 +50,7 @@ test("site files and release metadata are internally consistent",()=>{
  for(const b of idx.banks){if(b.docs||!b.file)continue;assert.ok(fs.existsSync(path.join(ROOT,"data","banks",b.file)),b.file);const d=bank(b.file);assert.equal(d.bankId,b.id,"bankId mismatch "+b.file);}
  const log=JSON.parse(fs.readFileSync(path.join(ROOT,"data","changelog.json"),"utf8")).entries;
  assert.ok(log.length>=5);assert.ok(log[0].date>="2026-12-19");assert.ok(log[0].notes.length>=1);
- assert.ok(fs.existsSync(path.join(ROOT,"sw.js")));assert.match(fs.readFileSync(path.join(ROOT,"sw.js"),"utf8"),/yuhan-shell-v4/);
+ assert.ok(fs.existsSync(path.join(ROOT,"sw.js")));assert.match(fs.readFileSync(path.join(ROOT,"sw.js"),"utf8"),/yuhan-shell-v5/);
  const sw=fs.readFileSync(path.join(ROOT,"sw.js"),"utf8");assert.match(sw,/self\.registration\.scope/);assert.match(sw,/rel\.startsWith\("data\/"\)/);assert.match(sw,/rel\.endsWith\("\.apk"\)/);
 });
 test("all shipped fill and short answers are non-empty strings",()=>{
@@ -301,4 +301,68 @@ test("due counter matches the review schedule",()=>{
  const rt=makeRuntime();
  ev(rt,'DB=defaultDB();var st=bs("b");st.wrong=["a","b","c"];st.srs={a:{lv:1,streak:1,next:Date.now()-1000},b:{lv:2,streak:2,next:Date.now()+864e5}};');
  assert.equal(ev(rt,"dueCount('b')"),2);   // a 到期，c 没有排期也算到期
+});
+
+// 同步码 v2：满进度从 35 万字符压到一万以内，换手机不用再拖着大段 base64 选不动
+test("sync code packs progress compactly and round-trips",async()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();var st=bs("zwbh");for(var i=1;i<=200;i++){var q="zwbh-"+i;st.results[q]=i%3?"right":"wrong";st.doneAt[q]=Date.now()-i*36e5;if(i%4===0){st.wrong.push(q);st.wrongCnt[q]=1+i%3;st.srs[q]={lv:2,streak:1,next:Date.now()+i*864e5};}if(i%9===0)st.notes[q]="笔记"+i;st.picks[q]=[0,1];}st.lastPos.sequence="zwbh-7";st.fav=["zwbh-3"];st.myAns["zwbh-5"]="我自己写的";bs("b2").results["x-甲"]="wrong";bs("b2").wrong=["x-甲","77"];DB.runs=[{id:"r1",at:Date.now(),bankId:"zwbh",mode:"exam",done:5,right:4,total:5}];');
+ const code=await ev(rt,"encodeSync(backupPayload())");
+ assert.match(code,/^YQ2/);
+ const back=await ev(rt,"decodeSync("+JSON.stringify(code)+")");
+ assert.equal(back.version,2);
+ assert.equal(back.banks.zwbh.results["zwbh-2"],"right");
+ assert.equal(back.banks.zwbh.results["zwbh-3"],"wrong");
+ assert.equal(back.banks.zwbh.results["zwbh-4"],"right");
+ assert.equal(back.banks.zwbh.wrong.length,50);
+ assert.equal(back.banks.zwbh.wrongCnt["zwbh-4"],1+4%3);
+ assert.equal(back.banks.zwbh.srs["zwbh-4"].lv,2);
+ assert.ok(Math.abs(back.banks.zwbh.srs["zwbh-4"].next-(Date.now()+4*864e5))<36e5,"复习排期只保留到分钟");
+ assert.equal(back.banks.zwbh.notes["zwbh-9"],"笔记9");
+ assert.equal(back.banks.zwbh.myAns["zwbh-5"],"我自己写的");
+ assert.deepEqual(Array.from(back.banks.zwbh.picks["zwbh-4"]),[0,1]);
+ assert.equal(back.banks.zwbh.lastPos.sequence,"zwbh-7");
+ assert.equal(ev(rt,"dateKey("+back.banks.zwbh.doneAt["zwbh-9"]+")"),ev(rt,"dateKey(Date.now()-9*36e5)"),"按时区还原成同一天");
+ assert.equal(back.banks.b2.results["x-甲"],"wrong");
+ assert.deepEqual(Array.from(back.banks.b2.wrong),["x-甲","77"]);
+ assert.equal(back.runs.length,1);
+ const legacy=ev(rt,"btoa(unescape(encodeURIComponent(JSON.stringify(backupPayload()))))");
+ assert.ok(code.length<legacy.length*0.4,"v2 "+code.length+" 应明显小于 v1 "+legacy.length);
+});
+test("sync code uses gzip when the browser supports it",async(t)=>{
+ if(typeof CompressionStream==="undefined"||typeof DecompressionStream==="undefined"){t.skip("当前 Node 没有 CompressionStream");return;}
+ const rt=makeRuntime();
+ rt.ctx.CompressionStream=CompressionStream;rt.ctx.DecompressionStream=DecompressionStream;rt.ctx.Blob=Blob;rt.ctx.Response=Response;
+ ev(rt,'DB=defaultDB();var st=bs("zwbh");for(var i=1;i<=300;i++){var q="zwbh-"+i;st.results[q]=i%3?"right":"wrong";st.doneAt[q]=Date.now()-i*6e4;}');
+ const code=await ev(rt,"encodeSync(backupPayload())");
+ assert.match(code,/^YQ2G-/);
+ const back=await ev(rt,"decodeSync("+JSON.stringify(code)+")");
+ assert.equal(back.banks.zwbh.results["zwbh-2"],"right");
+ assert.equal(back.banks.zwbh.results["zwbh-3"],"wrong");
+});
+test("sync code rejects broken input and still reads legacy base64",async()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();bs("b").results.q="right";');
+ const legacy=Buffer.from(JSON.stringify({banks:{b:{results:{q:"right"}},custom:[]}}),"utf8").toString("base64");
+ const d=await ev(rt,"decodeSync("+JSON.stringify(legacy)+")");
+ assert.equal(d.banks.b.results.q,"right");
+ await assert.rejects(ev(rt,'decodeSync("YQ2-AQID")'),/同步码|版本/);
+ await assert.rejects(ev(rt,'decodeSync("hello")'));
+});
+test("export file names are user editable and sanitized",()=>{
+ const rt=makeRuntime();
+ assert.equal(ev(rt,'sanitizeFileName("错题/报告*","错题报告",".txt")'),"错题报告.txt");
+ assert.equal(ev(rt,'sanitizeFileName("   ","默认",".json")'),"默认.json");
+ assert.equal(ev(rt,'sanitizeFileName("备份.JSON",".json")'),"备份.JSON");
+ assert.equal(ev(rt,'sanitizeFileName("../课程笔记","导出",".txt")'),"课程笔记.txt");   // 去掉开头的点，避免变成路径
+ assert.equal(ev(rt,'sanitizeFileName("a".repeat(200),"默认",".txt").length'),84);   // 名字截到 80 字符再加扩展名
+ assert.match(fs.readFileSync(path.join(ROOT,"app.js"),"utf8"),/askFileName\("导出备份"/);
+ assert.match(fs.readFileSync(path.join(ROOT,"app.js"),"utf8"),/askFileName\(\"导出全部题库\"/);
+});
+test("settings opens on a data backup card that also reaches sync",()=>{
+ const html=fs.readFileSync(path.join(ROOT,"index.html"),"utf8");
+ for(const id of ["btnBackupTop","btnRestoreTop","btnSyncTop"])assert.match(html,new RegExp('id="'+id+'"'));
+ assert.match(html,/数据备份与同步/);
+ const app=fs.readFileSync(path.join(ROOT,"app.js"),"utf8");
+ for(const id of ["btnBackupTop","btnRestoreTop","btnSyncTop"])assert.ok(app.includes('"#'+id+'"'),id+" 未在 app.js 里接线");
 });
