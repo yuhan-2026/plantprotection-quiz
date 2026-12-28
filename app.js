@@ -140,6 +140,14 @@ function applyCatalogIndex(idx){CATALOG=[];DOCS=[];
     if(b.docs&&b.docs.length)DOCS.push({title:b.title||"知识点资料",desc:b.desc||"",docs:b.docs});
     else CATALOG.push({id:b.id,title:b.title,desc:b.desc,price:b.price,file:b.file});});
   DB.custom.forEach(cb=>CATALOG.push({id:cb.id,title:cb.title,questions:cb.questions,custom:true,desc:"自定义导入"}));}
+// 冷启动先用上次的目录把列表画出来，别让用户对着「暂无题库」等网络
+function primeCatalogFromCache(){
+  if(CATALOG.length||DOCS.length)return false;
+  try{const cached=localStorage.getItem(LS_INDEX);if(!cached)return false;
+    applyCatalogIndex(JSON.parse(cached));
+    if(window.CURRENT_SCREEN==="screenCatalog")renderCatalog();
+    if(window.CURRENT_SCREEN==="screenDocs")renderDocs();
+    return true;}catch(e){return false;}}
 async function loadCatalog(background){
   try{const idx=await (await fetch("data/banks/index.json?t="+Date.now())).json();
     try{localStorage.setItem(LS_INDEX,JSON.stringify(idx));}catch(e){}
@@ -152,7 +160,7 @@ async function loadCatalog(background){
   }catch(e){
     let usedCache=false;
     if(!CATALOG.length){try{const cached=localStorage.getItem(LS_INDEX);if(cached){applyCatalogIndex(JSON.parse(cached));usedCache=true;if(window.CURRENT_SCREEN==="screenCatalog")renderCatalog();}}catch(e2){}}
-    if(!usedCache&&!background)toast("网络未就绪，稍后自动重试");
+    if(!usedCache&&!CATALOG.length&&!background)toast("网络未就绪，稍后自动重试");
     setTimeout(()=>loadCatalog(true),1500);   // 冷启动常撞上网络没起来，重试一次
   }}
 
@@ -994,8 +1002,12 @@ async function init(){
   if("serviceWorker" in navigator&&location.protocol==="https:"){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(()=>{});
     if(!window.__swReloaded)navigator.serviceWorker.addEventListener("controllerchange",()=>{if(window.__swReloaded)return;window.__swReloaded=true;flushDB();location.reload();});}
   setInterval(updateQuizTiming,1000);
-  await loadCatalog();
+  // 先上屏（缓存目录 → 立即显示），再等网络刷新，避免冷启动白等
+  primeCatalogFromCache();
   renderCatalog();showOnly("screenCatalog");
+  await loadCatalog();
+  if(window.CURRENT_SCREEN==="screenCatalog")renderCatalog();
+  if(window.CURRENT_SCREEN==="screenDocs")renderDocs();
   checkNotice().then(()=>checkApkUpdate());
   setTimeout(checkBackupReminder,1200);
 }
