@@ -9,7 +9,7 @@ const APP=fs.readFileSync(path.join(ROOT,"app.js"),"utf8").replace(/document\.ad
 function bank(file){return JSON.parse(fs.readFileSync(path.join(ROOT,"data","banks",file),"utf8"));}
 function makeRuntime(){
  const store={};const elements=new Map();const label={classList:{toggle(){}}};
- function el(tag="div",id=""){return {tagName:String(tag).toUpperCase(),id,value:"",textContent:"",innerHTML:"",checked:false,children:[],style:{},dataset:{},lastChild:null,offsetHeight:0,classList:{add(){},remove(){},toggle(){},contains(){return false}},firstChild:{classList:{add(){}}},addEventListener(){},appendChild(x){this.children.push(x)},insertBefore(){},remove(){},querySelector(){return null},querySelectorAll(){return[]},setAttribute(){},closest(){return label}}}
+ function el(tag="div",id=""){return {tagName:String(tag).toUpperCase(),id,value:"",textContent:"",innerHTML:"",checked:false,children:[],style:{},dataset:{},lastChild:null,offsetHeight:0,classList:{add(){},remove(){},toggle(){},contains(){return false}},firstChild:{classList:{add(){}}},addEventListener(){},appendChild(x){this.children.push(x)},insertBefore(){},remove(){},querySelector(){return null},querySelectorAll(){return[]},setAttribute(){},closest(){return label},click(){}}}
  for(const id of ["screenCatalog","screenHome","screenQuiz","screenResult","filterType","filterSource","qBody","chapterBox","homeTitle","homeStats","homeResume","border","searchInput","searchResults","stem","options","analysis","quizActions","qProgress","qScore","examTimer","btnFav","noteBox","resultRate","resultText","resultComment","settingsOverlay","darkToggle","fontRange","autoNextToggle","bankSelect","catalogList","btnResume","homeResumeTxt","cardGrid","btnSubmitExam","lockPanel"])elements.set(id,el("div",id));
  const document={body:{classList:{toggle(){},contains(){return false}},appendChild(){}},documentElement:{style:{setProperty(){}}},addEventListener(){},getElementById:id=>elements.get(id)||null,querySelector(sel){if(sel.startsWith("#"))return elements.get(sel.slice(1))||null;return null},querySelectorAll(){return[]},createElement:t=>el(t)};
  const ctx={console,setTimeout,clearTimeout,setInterval,clearInterval,fetch:async(url)=>{const p=String(url).split("?")[0];const asset=p.match(/data\/banks\/([^/]+)$/);if(asset)return {ok:true,json:async()=>bank(asset[1])};if(p.endsWith("data/changelog.json"))return {ok:true,json:async()=>JSON.parse(fs.readFileSync(path.join(ROOT,"data","changelog.json"),"utf8"))};return {ok:false}},window:{},document,localStorage:{getItem:k=>Object.prototype.hasOwnProperty.call(store,k)?store[k]:null,setItem:(k,v)=>store[k]=String(v),removeItem:k=>delete store[k]},crypto:{subtle:{digest:async()=>new ArrayBuffer(32)}},TextEncoder,TextDecoder,Uint8Array,btoa:s=>Buffer.from(s,"binary").toString("base64"),atob:s=>Buffer.from(s,"base64").toString("binary"),Blob:function(){},URL:{createObjectURL:()=>"blob:test"},FileReader:function(){},File:function(){},Array,Set,Map,Date,Math,JSON,String,Number,Object};
@@ -50,7 +50,7 @@ test("site files and release metadata are internally consistent",()=>{
  for(const b of idx.banks){if(b.docs||!b.file)continue;assert.ok(fs.existsSync(path.join(ROOT,"data","banks",b.file)),b.file);const d=bank(b.file);assert.equal(d.bankId,b.id,"bankId mismatch "+b.file);}
  const log=JSON.parse(fs.readFileSync(path.join(ROOT,"data","changelog.json"),"utf8")).entries;
  assert.ok(log.length>=5);assert.ok(log[0].date>="2026-12-19");assert.ok(log[0].notes.length>=1);
- assert.ok(fs.existsSync(path.join(ROOT,"sw.js")));assert.match(fs.readFileSync(path.join(ROOT,"sw.js"),"utf8"),/yuhan-shell-v8/);
+ assert.ok(fs.existsSync(path.join(ROOT,"sw.js")));assert.match(fs.readFileSync(path.join(ROOT,"sw.js"),"utf8"),/yuhan-shell-v9/);
  const sw=fs.readFileSync(path.join(ROOT,"sw.js"),"utf8");assert.match(sw,/self\.registration\.scope/);assert.match(sw,/rel\.startsWith\("data\/"\)/);assert.match(sw,/rel\.endsWith\("\.apk"\)/);
  // 冷启动不能等网络：页面导航必须缓存优先（旧版网络优先，弱网下就是白屏）
  assert.match(sw,/ignoreVary:true/);
@@ -389,4 +389,75 @@ test("update notice blocks first open until acknowledged",async()=>{
  assert.equal(await ev(rt,"checkNotice()"),"miss","没网时静默放行，不挡着刷题");
  assert.match(APP,/checkNotice\(\)\.then\(\(\)=>checkApkUpdate\(\)\)/, "init 里公告先于版本检查");
  assert.match(APP,/noticeOverlay"\)return true/, "返回键不该关掉公告");
+});
+
+test("exports go through the app shell bridge when the native shell is present",()=>{
+ const rt=makeRuntime();
+ ev(rt,'shellCalls=[];window.AppShell={saveText:function(n,t){shellCalls.push({name:n,text:t});return "下载/Yuhan/"+n;}};downloadText("错题报告.txt","题1");');
+ assert.equal(ev(rt,"shellCalls.length"),1);
+ assert.equal(ev(rt,"shellCalls[0].name"),"错题报告.txt");
+ assert.equal(ev(rt,"shellCalls[0].text"),"题1");
+ assert.equal(ev(rt,'exportMsg("错题报告.txt")'),"已保存到 下载/Yuhan/错题报告.txt");
+ // 桥里写失败（返回空串）必须说清楚，不能假装导出成功
+ ev(rt,'window.AppShell={saveText:function(){return "";}};downloadText("a.txt","x");');
+ assert.match(ev(rt,'exportMsg("a.txt")'),/写不进下载目录/);
+});
+test("without the shell exports still fall back to a blob download",()=>{
+ const rt=makeRuntime();
+ assert.equal(ev(rt,'downloadText("备份.txt","x");exportMsg("备份.txt")'),"已导出 备份.txt");
+ assert.match(fs.readFileSync(path.join(ROOT,"app.js"),"utf8"),/typeof api\.saveText==="function"/);
+});
+test("exam countdown turns the remaining backlog into a daily quota",()=>{
+ const rt=makeRuntime();
+ const d=new Date();d.setDate(d.getDate()+9);
+ const iso=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+ ev(rt,'DB=defaultDB();DB.settings.examDate="'+iso+'";DB.banks.b={results:{q1:"right",q2:"wrong"},wrong:["q2","q3"]};');
+ assert.ok(ev(rt,"examPlan().daysLeft")>0);
+ assert.equal(ev(rt,"examPlan().remaining"),2);            // 不知道题库总量时只算错题
+ assert.equal(ev(rt,"examPlan().known"),false);
+ // 题库总量记下来之后，没做过的题也要算进去（10 - 已做 2 + 错题 2）
+ ev(rt,'localStorage.setItem("quizstore_bankcounts",JSON.stringify({b:10}));');
+ assert.equal(ev(rt,"examPlan().remaining"),10);
+ assert.equal(ev(rt,"examPlan().known"),true);
+ assert.equal(ev(rt,"examPlan().perDay"),ev(rt,"Math.ceil(examPlan().remaining/examPlan().daysLeft)"));
+ ev(rt,'DB.settings.examDate="";');
+ assert.equal(ev(rt,"examPlan()"),null);
+ ev(rt,'DB.settings.examDate="明年";');
+ assert.equal(ev(rt,"examPlan()"),null);                   // 格式不对不能当成考试日期
+});
+test("wrong answers can be tagged with a reason, and the tag clears on mastery",()=>{
+ const rt=makeRuntime();
+ ev(rt,'DB=defaultDB();B={bankId:"b",title:"b",questions:[{id:"q",type:"single",stem:"s",options:["a","b"],answer:[0]}]};S={bankId:"b",list:B.questions.slice(),idx:0,mode:"sequence",picked:[[1]],status:["wrong"],showAnswer:false,exam:null};bs("b").wrong=["q"];bs("b").wrongCnt={q:1};');
+ const chips=ev(rt,'reasonChips(B.questions[0],bs("b"))');
+ assert.match(chips,/概念没懂/);
+ assert.match(chips,/data-r="concept"/);
+ ev(rt,'bs("b").reason.q="concept"');
+ assert.equal(ev(rt,'reasonLabel(bs("b").reason.q)'),"概念没懂");
+ assert.match(ev(rt,'reasonChips(B.questions[0],bs("b"))'),/reason-chip on/);   // 已选的标签要亮着
+ for(let i=0;i<3;i++)ev(rt,"updateResult(B.questions[0],true)");
+ assert.equal(ev(rt,'bs("b").reason.q'),undefined);          // 掌握了就连错因一起清掉
+});
+test("paper export keeps stems and answers in separate halves",()=>{
+ const rt=makeRuntime();
+ ev(rt,'q={type:"multiple",options:["甲","乙","丙"],answer:[0,2]};');
+ assert.equal(ev(rt,"paperAnswer(q)"),"A、C　甲；丙");
+ ev(rt,'q={type:"fill",answer:"土壤三相"};');
+ assert.equal(ev(rt,"paperAnswer(q)"),"土壤三相");
+ const app=fs.readFileSync(path.join(ROOT,"app.js"),"utf8");
+ assert.match(app,/async function exportPaper/);
+ assert.match(app,/btnPaperWrong/);
+ assert.match(app,/btnPaperAll/);
+ const html=fs.readFileSync(path.join(ROOT,"index.html"),"utf8");
+ assert.match(html,/id="btnPaperWrong"/);
+ assert.match(html,/id="btnPaperAll"/);
+ assert.match(html,/id="examDateInput"/);
+});
+test("stats heatmap covers four weeks and has dark-mode colours",()=>{
+ const app=fs.readFileSync(path.join(ROOT,"app.js"),"utf8");
+ assert.match(app,/HEAT_DAYS=28/);
+ assert.match(app,/heat-c/);
+ assert.doesNotMatch(app,/<h4 class="stat-h">近 7 天/);
+ const css=fs.readFileSync(path.join(ROOT,"style.css"),"utf8");
+ for(const sel of [".heat-grid",".heat-c4",".reason-chip",".reason-chip.on",".plan-box"])assert.ok(css.includes(sel),sel+" missing");
+ for(const sel of ["body.dark .heat-c4","body.dark .reason-chip","body.dark .plan-line"])assert.ok(css.includes(sel),sel+" missing dark override");
 });

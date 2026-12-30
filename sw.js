@@ -1,7 +1,7 @@
 // Yuhan 网页壳：只接管页面与自身静态资源，题库和下载文件始终走网络
 // 策略：页面与 app.js/style.css 缓存优先、网络后台更新下一版。
 // 旧版是网络优先，冷启动必须等 GitHub Pages 的握手，弱网下就是白屏；缓存优先后第二次起秒开。
-const CACHE="yuhan-shell-v8";
+const CACHE="yuhan-shell-v9";   // v3.3：shell 文件变了，旧缓存连同带旧 ?v= 的条目一起清掉
 const SHELL=["./","index.html","style.css","app.js","download.html","manifest.json","icon.svg"];
 // clone 必须同步取，等网页读走了 body 再 clone 会抛 Response body is already used
 const put=(req,res)=>{if(!res||!res.ok)return;const copy=res.clone();caches.open(CACHE).then(c=>c.put(req,copy)).catch(()=>{});};

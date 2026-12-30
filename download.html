@@ -34,14 +34,15 @@ h1{margin:0 0 8px;font-size:22px;font-weight:600;letter-spacing:.5px}
 <div class="card">
   <h1>Yuhan 刷题</h1>
   <p class="sub">植物保护学 · 精准农业 · 土壤肥料学 · 新思想<br>题库联网自动更新，一次安装长期用</p>
-  <a class="btn" id="dl" href="Yuhan-v3.2.apk" download>下载 App（安卓）</a>
-  <p class="meta" id="meta">版本 3.2 · 1.2 MB · 需 Android 7.0 以上</p>
+  <a class="btn" id="dl" href="Yuhan-v3.3.apk" download>下载 App（安卓）</a>
+  <p class="meta" id="meta">版本 3.3 · 1.2 MB · 需 Android 7.0 以上</p>
   <div class="tip good" id="notes">
-    <b>本次更新（v3.2）</b><br>
-    · 启动不再白屏：先显示绿色启动页，页面画出来才收起<br>
-    · 加载慢时提示「网络有点慢」并给重试按钮，不再干等<br>
-    · 断网或服务器出错时显示错误页和重试，不再一片空白<br>
-    · 第二次起秒开（网页壳缓存改为本地优先）
+    <b>本次更新（v3.3）</b><br>
+    · 导出能落盘了：备份/题库/错题直接存进「下载/Yuhan/」<br>
+    · 导入和恢复备份能选文件了（以前点了没反应）<br>
+    · 答错可以标错因，错题本和试卷里带着走<br>
+    · 首页加考试倒计时，按剩余题量算每天做多少<br>
+    · 统计改成近 4 周热力图，一眼看出哪几天断了
   </div>
   <div class="tip">
     <b>在微信里点不动？</b><br>
@@ -80,7 +81,7 @@ fetch("data/apk.json?t="+Date.now()).then(r=>r.json()).then(d=>{
 <script>
 // App 内打开时：有原生桥就交给系统浏览器下载；没有（旧版 WebView）就给出可复制链接
 (function(){
-  var APK = "Yuhan-v3.2.apk";
+  var APK = "Yuhan-v3.3.apk";
   var absApk = new URL(APK, location.href).href;
   var hasOpen = !!(window.AppShell && typeof window.AppShell.openUrl === "function");
   var dl = document.getElementById("dl");

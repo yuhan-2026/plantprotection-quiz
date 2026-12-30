@@ -4,7 +4,7 @@ const LS_DATA="quizstore_data_v2";
 const TYPE_NAME={single:"单选",multiple:"多选",judge:"判断",fill:"填空/简答",short:"名词解释"};
 const TYPE_TAG={single:"单",multiple:"多",judge:"判",fill:"填",short:"释"};
 
-function defaultSettings(){return {dark:false,font:1.0,autoNext:true,examCount:50,examSec:60,fillAuto:true,shuffleOptions:false,dailyGoal:30,backupRemind:true,examWarn:true,drillSrs:false};}
+function defaultSettings(){return {dark:false,font:1.0,autoNext:true,examCount:50,examSec:60,fillAuto:true,shuffleOptions:false,dailyGoal:30,backupRemind:true,examWarn:true,drillSrs:false,examDate:""};}
 function defaultDB(){return {settings:defaultSettings(),banks:{},custom:[],edits:{},deletions:{},reports:[],runs:[]};}
 let DB=defaultDB();
 function loadDB(){try{const d=JSON.parse(localStorage.getItem(LS_DATA)||"null");if(d)DB=Object.assign(defaultDB(),d);}catch(e){}
@@ -45,8 +45,8 @@ function saveDB(){_saveDirty=true;
   const wait=SAVE_GAP-(Date.now()-_saveAt);
   if(wait<=0){flushDB();return;}                    // 距上次写入足够久，立即落盘（首题不会丢）
   if(!_saveTimer)_saveTimer=setTimeout(()=>{_saveTimer=null;flushDB();},wait);}
-function bs(id){if(!DB.banks[id])DB.banks[id]={results:{},wrong:[],fav:[],notes:{},lastPos:{},doneAt:{},wrongCnt:{},srs:{},myAns:{},picks:{}};const b=DB.banks[id];
-  b.results=b.results||{};b.wrong=b.wrong||[];b.fav=b.fav||[];b.notes=b.notes||{};b.lastPos=b.lastPos||{};b.doneAt=b.doneAt||{};b.wrongCnt=b.wrongCnt||{};b.srs=b.srs||{};b.myAns=b.myAns||{};b.picks=b.picks||{};return b;}
+function bs(id){if(!DB.banks[id])DB.banks[id]={results:{},wrong:[],fav:[],notes:{},lastPos:{},doneAt:{},wrongCnt:{},srs:{},myAns:{},picks:{},reason:{}};const b=DB.banks[id];
+  b.results=b.results||{};b.wrong=b.wrong||[];b.fav=b.fav||[];b.notes=b.notes||{};b.lastPos=b.lastPos||{};b.doneAt=b.doneAt||{};b.wrongCnt=b.wrongCnt||{};b.srs=b.srs||{};b.myAns=b.myAns||{};b.picks=b.picks||{};b.reason=b.reason||{};return b;}
 
 let CATALOG=[], DOCS=[], B=null, S=null, timerId=null;
 // 题库版本弹窗：管理员每次上传题库把 index.json 的 banksVersion +1，用户这边就会提示更新
@@ -181,6 +181,7 @@ async function enterBank(id){const meta=CATALOG.find(b=>b.id===id);if(!meta){toa
     else{if(seq===bankOpenSeq)toast("正在加载题库…");data=await fetchFresh(id,meta.file,meta.title);if(!data){if(seq===bankOpenSeq)toast("题库加载失败，请检查网络后重试");return;}}}
   if(seq!==bankOpenSeq)return;   // 连续点了不同题库时，丢弃过期返回
   B=makeBank(id,data.title||meta.title,data.questions||[]);
+  noteBankTotal(id,B.questions.length);   // 记下题库总量，首页才能算「还有多少题没做」
   renderHome();}
 
 function renderBankSelect(){const sel=$("#bankSelect");if(CATALOG.length<=1){sel.classList.add("hidden");return;}
@@ -252,8 +253,42 @@ function renderGlobalHome(){
   if(box){const pct=Math.min(100,Math.round(today/goal*100));
     box.innerHTML='<div style="display:flex;justify-content:space-between;font-size:13px"><span>今日目标 '+today+' / '+goal+' 题'+(today>=goal?' ✅ 已完成':'')+'</span><span>'+pct+'%</span></div>'+
       '<div class="goal-bar"><div class="goal-fill" style="width:'+pct+'%"></div></div>';}
+  renderExamPlan();
   const g=$("#globalStats");if(g){const gp=globalProgress();
     g.textContent="全部题库：已做 "+gp.answered+" 题 · 正确率 "+gp.acc+"% · 错题 "+gp.wrong+" 题";}}
+
+// 考前倒排：在设置里填了考试日期，首页就把「还剩几天、每天多少题」算出来。
+// 剩余量 = 错题本里的题 + 还没做过的题（后者需要知道题库总量，只有打开/加载过才有，
+// 没数据时只报错题，不编总量）。
+const LS_BANKCOUNTS="quizstore_bankcounts";
+function noteBankTotal(id,n){try{const m=JSON.parse(localStorage.getItem(LS_BANKCOUNTS)||"{}")||{};
+  if(m[id]===n)return;m[id]=n;localStorage.setItem(LS_BANKCOUNTS,JSON.stringify(m));}catch(e){}}
+function bankTotals(){try{return JSON.parse(localStorage.getItem(LS_BANKCOUNTS)||"{}")||{};}catch(e){return {};}}
+function examPlan(){
+  const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(DB.settings.examDate||"").trim());
+  if(!m)return null;
+  const exam=new Date(+m[1],+m[2]-1,+m[3],23,59,59);
+  if(isNaN(exam.getTime()))return null;
+  const daysLeft=Math.max(0,Math.ceil((exam.getTime()-Date.now())/864e5));
+  const totals=bankTotals();let remaining=0,known=false;
+  // 题库总量可能比本机记录多（没打开过的题库也要算进待清总量），所以两边的 key 都走一遍；
+  // 这里只读 DB.banks，不调 bs()——否则每次渲染首页都会给没打开过的题库建空记录。
+  const ids={};Object.keys(DB.banks||{}).forEach(id=>{ids[id]=1;});Object.keys(totals).forEach(id=>{ids[id]=1;});
+  Object.keys(ids).forEach(function(bid){const st=(DB.banks&&DB.banks[bid])||{};remaining+=(st.wrong||[]).length;
+    const t=+totals[bid]||0;
+    if(t>0){known=true;const done=Object.keys(st.results||{}).length;remaining+=Math.max(0,t-done);}});
+  return {daysLeft:daysLeft,remaining:remaining,known:known,
+    perDay:daysLeft>0?Math.ceil(remaining/daysLeft):remaining};}
+function renderExamPlan(){const el=$("#examPlanBox");if(!el)return;
+  const plan=examPlan();
+  if(!plan){el.classList.add("hidden");el.innerHTML="";return;}
+  el.classList.remove("hidden");
+  const goal=Math.max(1,+DB.settings.dailyGoal||30);
+  const behind=plan.perDay>goal;
+  const head=plan.daysLeft<=0?"今天就是考试日":"距考试还有 "+plan.daysLeft+" 天";
+  el.innerHTML='<div class="plan-line'+(behind?' warn':'')+'">'+head+' · 要清 '+(plan.known?"":"错题 ")+plan.remaining+' 题'+
+    (plan.daysLeft>0&&plan.remaining>0?' · 每天约 '+plan.perDay+' 题':'')+'</div>'+
+    (behind?'<div class="plan-hint">每天比目标多 '+(plan.perDay-goal)+' 题；来不及就先只清错题</div>':'');}
 
 // 选项乱序：按题目 id 确定顺序，保证刷新后选项顺序不变；picked/answer 仍存原下标，显示时转换
 function hashSeed(str){let h=2166136261>>>0;const s=String(str||"");for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;}
@@ -514,6 +549,21 @@ function updateQuizTiming(){
   const now=Date.now();
   const cur=(S.qTimes&&S.qTimes[S.idx]||0)+((S._lastIdx===S.idx&&S._qStartAt)?(now-S._qStartAt)/1000:0);
   el.textContent="本题 "+fmtClock(cur)+" · 本轮 "+fmtClock((now-S.startedAt)/1000);}
+// 错因标签：答错当场选一下“错在哪”，错题本和统计就能按原因看。
+// 只存一个标签（多标签在手机上点得慢），点另一个就换成它，再点同一个取消。
+const WRONG_REASONS=[["concept","概念没懂"],["careless","审题/粗心"],["memory","记不牢"],["method","方法不会"],["calc","算错"],["trap","被干扰项坑"]];
+function reasonLabel(key){for(let i=0;i<WRONG_REASONS.length;i++){if(WRONG_REASONS[i][0]===key)return WRONG_REASONS[i][1];}return "";}
+function reasonChips(q,st){const cur=(st.reason&&st.reason[q.id])||"";
+  return '<div class="reason-row"><span class="reason-label">错在哪：</span>'+WRONG_REASONS.map(function(r){
+    return '<button class="reason-chip'+(cur===r[0]?" on":"")+'" data-r="'+r[0]+'">'+r[1]+'</button>';}).join("")+'</div>';}
+function bindReasonChips(root,q,st){
+  if(!root||!root.querySelectorAll)return;
+  Array.from(root.querySelectorAll(".reason-chip")).forEach(function(btn){btn.onclick=function(){
+    st.reason=st.reason||{};
+    if(st.reason[q.id]===btn.dataset.r)delete st.reason[q.id];else st.reason[q.id]=btn.dataset.r;
+    saveDB();
+    Array.from(root.querySelectorAll(".reason-chip")).forEach(function(b){b.classList.toggle("on",st.reason[q.id]===b.dataset.r);});
+    toast(st.reason[q.id]?("已标："+reasonLabel(st.reason[q.id])):"已取消错因");};});}
 function renderQ(){touchQuestionIdx();const q=S.list[S.idx],st=bs(S.bankId);$("#noteBox").value=st.notes[q.id]||"";
   const ma=$("#myAnsBox");
   if(ma){const subj=(q.type==="fill"||q.type==="short")&&S.mode!=="recite";ma.classList.toggle("hidden",!subj);if(subj)ma.value=myAnsOf(q);}
@@ -531,9 +581,11 @@ function renderQ(){touchQuestionIdx();const q=S.list[S.idx],st=bs(S.bankId);$("#
     }else if(S.showAnswer||graded){
       const typed=myAnsOf(q);
       const hint=(!graded&&DB.settings.fillAuto!==false&&typed)?'<div class="fill-hint">自动判分未匹配，请对照参考答案手动自评</div>':'';
-      an.classList.remove("hidden");an.innerHTML=hint+'<div class="res">参考答案：</div>'+escapeHtml(answerText(q))+(q.analysis?"\n辨析："+escapeHtml(q.analysis):"");}
+      an.classList.remove("hidden");an.innerHTML=hint+'<div class="res">参考答案：</div>'+escapeHtml(answerText(q))+(q.analysis?"\n辨析："+escapeHtml(q.analysis):"")+(graded==="wrong"?reasonChips(q,st):"");
+      if(graded==="wrong")bindReasonChips(an,q,st);}
   }else if(graded){const ok=graded==="right";an.classList.remove("hidden");
-    an.innerHTML='<div class="res '+(ok?"good":"bad")+'">'+(ok?"✓ 回答正确":"✗ 回答错误")+"　正确答案："+displayAnswerText(q)+"</div>"+(q.analysis?escapeHtml(q.analysis):"");
+    an.innerHTML='<div class="res '+(ok?"good":"bad")+'">'+(ok?"✓ 回答正确":"✗ 回答错误")+"　正确答案："+displayAnswerText(q)+"</div>"+(q.analysis?escapeHtml(q.analysis):"")+(ok?"":reasonChips(q,st));
+    if(!ok)bindReasonChips(an,q,st);
   }else if(S.mode==="recite"){an.classList.remove("hidden");an.innerHTML='<div class="res">正确答案：'+displayAnswerText(q)+"</div>"+(q.analysis?escapeHtml(q.analysis):"");}
   $("#qBody").style.animation="none";$("#qBody").offsetHeight;$("#qBody").style.animation="qIn .12s ease-out";
   renderActions();updateQuizTiming();}
@@ -598,7 +650,8 @@ function updateResult(q,ok){
   const mastered=ok&&srs.streak>=3;
   const idx=st.wrong.indexOf(q.id);
   // 错题至少连续答对 3 次才移出；首次答对不能直接清除复习记录
-  if(ok&&mastered){if(idx>=0)st.wrong.splice(idx,1);delete st.wrongCnt[q.id];delete st.srs[q.id];}
+  if(ok&&mastered){if(idx>=0)st.wrong.splice(idx,1);delete st.wrongCnt[q.id];delete st.srs[q.id];
+    if(st.reason)delete st.reason[q.id];}   // 错因跟着错题一起走，不能留着污染下一轮统计
   else if(ok){if(idx>=0&&st.wrongCnt[q.id]!=null)st.wrongCnt[q.id]=Math.max(1,st.wrongCnt[q.id]);}
   else{if(idx<0)st.wrong.push(q.id);st.wrongCnt[q.id]=(st.wrongCnt[q.id]||0)+1;}
   if(!drill)st.lastPos[S.mode]=q.id;saveDB();}
@@ -750,7 +803,8 @@ function applySettings(){document.body.classList.toggle("dark",!!DB.settings.dar
   syncDailyGoalUI();
   const _ew=$('#examWarnToggle');if(_ew)_ew.checked=DB.settings.examWarn!==false;
   const _ds=$('#drillSrsToggle');if(_ds)_ds.checked=!!DB.settings.drillSrs;
-  const _br=$('#backupRemindToggle');if(_br)_br.checked=DB.settings.backupRemind!==false;}
+  const _br=$('#backupRemindToggle');if(_br)_br.checked=DB.settings.backupRemind!==false;
+  const _ex=$('#examDateInput');if(_ex)_ex.value=String(DB.settings.examDate||"");}
 
 function syncDailyGoalUI(){const sel=$("#dailyGoalSel"),inp=$("#dailyGoalCustom");if(!sel||!inp)return;
   const goal=Math.max(1,+DB.settings.dailyGoal||30);const presets=[10,20,30,50,100];
@@ -774,7 +828,9 @@ async function loadAllBanks(){
     if(!data)return {id:meta.id,title:meta.title,questions:[],offline:true};
     const title=data.title||meta.title;
     return {id:meta.id,title,questions:makeBank(meta.id,title,data.questions||[]).questions};}));
-  _allBanksCache=list;return list;}
+  _allBanksCache=list;
+  list.forEach(function(b){if(b.questions.length)noteBankTotal(b.id,b.questions.length);});
+  return list;}
 
 // 导出前让用户自己命名：文件名去掉系统不允许的字符，扩展名自动补上
 function sanitizeFileName(name,fallback,ext){
@@ -797,19 +853,36 @@ function askFileName(title,defName,ext,onOk){
   ov.querySelector("#fnOk").onclick=()=>{const name=sanitizeFileName(inp&&inp.value,defName,ext);close();onOk(name);};
   if(inp&&inp.focus)inp.focus();
 }
-function downloadText(name,text){const blob=new Blob([text],{type:"text/plain;charset=utf-8"});const a=document.createElement("a");
-  a.href=URL.createObjectURL(blob);a.download=name;a.click();}
-function downloadJson(name,obj){const blob=new Blob([JSON.stringify(obj,null,2)],{type:"application/json;charset=utf-8"});const a=document.createElement("a");
-  a.href=URL.createObjectURL(blob);a.download=name;a.click();}
+// 导出落盘：壳（Yuhan App）里的 WebView 不认 blob: 下载 —— 点 <a download> 时 DownloadListener
+// 收不到 blob 链接，用户点了「导出备份」什么文件都不会出现。壳提供了 AppShell.saveText，
+// 由原生侧写进系统「下载/Yuhan/」并把真实路径回传；浏览器打开时没有这个桥，仍走原来的 blob 下载。
+let __savePath=null,__saveFailed=false;
+function saveTextFile(name,text,mime){
+  __savePath=null;__saveFailed=false;
+  try{const api=window.AppShell;
+    if(api&&typeof api.saveText==="function"){
+      const p=api.saveText(String(name),String(text));
+      __savePath=(p==null?"":String(p));
+      __saveFailed=!__savePath;
+      return __savePath;}}
+  catch(e){__saveFailed=true;console.error("shell save failed",e);return "";}
+  const blob=new Blob([text],{type:mime||"text/plain;charset=utf-8"});const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);a.download=name;a.click();return "";}
+// 导出后的提示：壳里给真实路径（下载目录里能看到），浏览器里给文件名
+function exportMsg(name){if(__savePath)return "已保存到 "+__savePath;
+  if(__saveFailed)return "写不进下载目录，可以在下面复制内容";
+  return "已导出 "+name;}
+function downloadText(name,text){saveTextFile(name,text,"text/plain;charset=utf-8");}
+function downloadJson(name,obj){saveTextFile(name,JSON.stringify(obj,null,2),"application/json;charset=utf-8");}
 async function exportAllBanksJson(){const banks=await loadAllBanks();
   askFileName("导出全部题库","全部题库-"+dateKey(Date.now()),".json",name=>{
     const payload={app:"quizstore-bank",version:1,exportedAt:new Date().toISOString(),title:"全部题库",
       banks:banks.map(b=>({id:b.id,title:b.title,questions:b.questions}))};
-    downloadJson(name,payload);toast("已导出 "+name+"（"+banks.length+" 个题库）");});}
+    downloadJson(name,payload);toast(exportMsg(name)+"（"+banks.length+" 个题库）");});}
 function exportCurrentBankJson(){if(!B){toast("先进入一个题库");return;}
   const payload={app:"quizstore-bank",version:1,exportedAt:new Date().toISOString(),title:B.title,questions:B.questions};
   askFileName("导出本题库 JSON",(B.title||"题库")+"-"+dateKey(Date.now()),".json",name=>{
-    downloadJson(name,payload);toast("已导出 "+name+"（"+B.questions.length+" 题）");});}
+    downloadJson(name,payload);toast(exportMsg(name)+"（"+B.questions.length+" 题）");});}
 
 async function exportQuestions(onlyWrong,name){
   if(!name){askFileName(onlyWrong?"导出错题报告":"导出全部题目",onlyWrong?"错题报告":"题库导出",".txt",n=>exportQuestions(onlyWrong,n));return;}
@@ -840,8 +913,42 @@ async function exportQuestions(onlyWrong,name){
     txt+="   答案："+answerText(q)+"\n";
     if(q.analysis)txt+="   解析："+q.analysis+"\n";
     if(st.myAns[q.id])txt+="   我的作答："+st.myAns[q.id]+"\n";
-    if(st.notes[q.id])txt+="   我的笔记："+st.notes[q.id]+"\n";txt+="\n";});
-  downloadText(name,txt);toast("已导出 "+name);}
+    if(st.notes[q.id])txt+="   我的笔记："+st.notes[q.id]+"\n";
+    if(st.reason&&st.reason[q.id])txt+="   错因："+reasonLabel(st.reason[q.id])+"\n";
+    txt+="\n";});
+  downloadText(name,txt);toast(exportMsg(name));}
+
+// 打印用试卷：前半是纯题干（填空/简答留手写空白），后面用分页符接「答案与解析」。
+// 想自测就只打前半，对答案再翻后半——一份文件两用，不用导两遍。
+function paperAnswer(q){if(q.type==="fill"||q.type==="short")return answerText(q);
+  const idx=Array.isArray(q.answer)?q.answer:[];
+  const letters=idx.map(function(i){return String.fromCharCode(65+i);}).join("、");
+  const texts=idx.map(function(i){return (q.options||[])[i]||"";}).filter(Boolean).join("；");
+  return letters+(texts?"　"+texts:"");}
+async function exportPaper(onlyWrong,name){
+  if(!name){askFileName(onlyWrong?"导出错题试卷":"导出练习试卷",(onlyWrong?"错题卷":"练习卷")+"-"+dateKey(Date.now()),".txt",n=>exportPaper(onlyWrong,n));return;}
+  toast("正在整理试卷…");
+  const banks=await loadAllBanks();
+  const items=[];
+  banks.forEach(b=>{const st=bs(b.id);
+    b.questions.forEach(q=>{if(onlyWrong&&st.wrong.indexOf(q.id)<0)return;items.push({b,st,q});});});
+  if(!items.length){toast(onlyWrong?"错题本是空的":"题库是空的");return;}
+  const title=onlyWrong?"错题自测卷":"练习试卷";
+  let paper=title+"\n生成时间："+new Date().toLocaleString("zh-CN")+"　共 "+items.length+" 题\n姓名＿＿＿＿＿＿　日期＿＿＿＿＿＿　得分＿＿＿＿＿＿\n\n";
+  items.forEach(function(x,n){const q=x.q;
+    paper+=(n+1)+"．["+(TYPE_NAME[q.type]||"")+"]（"+(q.source||x.b.title)+"）"+q.stem+"\n";
+    if(q.options)q.options.forEach(function(o,i){paper+="　　"+String.fromCharCode(65+i)+"．"+o+"\n";});
+    // 选择题留两行空白，填空/简答多留几行（手写空间）
+    paper+=((q.type==="fill"||q.type==="short")?"\n\n\n\n":"\n\n");});
+  let key="\f\n"+title+" · 答案与解析（共 "+items.length+" 题）\n\n";
+  items.forEach(function(x,n){const q=x.q;
+    key+=(n+1)+"．"+paperAnswer(q)+"\n";
+    if(q.analysis)key+="　　解析："+q.analysis+"\n";
+    const r=reasonLabel((x.st.reason||{})[q.id]);
+    if(r)key+="　　上次错因："+r+"\n";
+    key+="\n";});
+  downloadText(name,paper+key);toast(exportMsg(name));
+}
 function exportWrong(){return exportQuestions(true);}
 
 function answeredCount(){const st=bs(B.bankId);return B.questions.filter(q=>st.results[q.id]).length;}
@@ -945,6 +1052,9 @@ function bind(){
   $("#btnExportWrong").onclick=exportWrong;
   const _ea=$("#btnExportAll");if(_ea)_ea.onclick=()=>exportQuestions(false);
   const _ej=$("#btnExportJson");if(_ej)_ej.onclick=()=>exportAllBanksJson();
+  const _pw=$("#btnPaperWrong");if(_pw)_pw.onclick=()=>exportPaper(true);
+  const _pa=$("#btnPaperAll");if(_pa)_pa.onclick=()=>exportPaper(false);
+  const _exd=$("#examDateInput");if(_exd)_exd.onchange=e=>{DB.settings.examDate=String(e.target.value||"").trim();saveDB();if(window.CURRENT_SCREEN==="screenHome")renderExamPlan();};
   const _ebj=$("#btnExportBankJson");if(_ebj)_ebj.onclick=exportCurrentBankJson;
   const _bk=$("#btnBackup");if(_bk)_bk.onclick=exportBackup;
   const _bkt=$("#btnBackupTop");if(_bkt)_bkt.onclick=exportBackup;
@@ -1188,11 +1298,9 @@ function backupPayload(){return {app:"quizstore",version:1,exportedAt:new Date()
 function exportBackup(){
   const d=new Date(),stamp=d.getFullYear()+String(d.getMonth()+1).padStart(2,"0")+String(d.getDate()).padStart(2,"0");
   askFileName("导出备份","刷题备份-"+stamp,".json",name=>{
-    const payload=backupPayload();
-    const blob=new Blob([JSON.stringify(payload,null,1)],{type:"application/json"});
-    const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();
+    downloadJson(name,backupPayload());
     try{localStorage.setItem(LS_LASTBACKUP,String(Date.now()));}catch(e){}
-    toast("已备份到 "+name);});
+    toast(exportMsg(name));});
 }
 function checkBackupReminder(){
   if(DB.settings.backupRemind===false)return;
@@ -1301,7 +1409,8 @@ async function openStats(){
   toast("正在统计全部题库…");
   const banks=await loadAllBanks();
   let totalQ=0,answered=0,right=0,wrongTotal=0;
-  const dayCnt={};const days=[];for(let i=6;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);days.push(dateKey(d.getTime()));}
+  const dayCnt={};const HEAT_DAYS=28;const days=[];
+  for(let i=HEAT_DAYS-1;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);days.push(dateKey(d.getTime()));}
   days.forEach(k=>dayCnt[k]=0);
   const rows=banks.map(b=>{const st=bs(b.id);const wrongIds=idSet(st.wrong);let a=0,r=0;
     b.questions.forEach(q=>{const x=st.results[q.id];if(x){a++;if(x==="right")r++;}});
@@ -1310,12 +1419,24 @@ async function openStats(){
     Object.keys(st.doneAt||{}).forEach(qid=>{const k=dateKey(st.doneAt[qid]);if(dayCnt[k]!==undefined)dayCnt[k]++;});
     return '<div class="stat-row"><span>'+escapeHtml(b.title)+'（'+b.questions.length+'题）</span><b>'+(a?Math.round(r/a*100):0)+'%（'+a+'/'+b.questions.length+'）'+(w?' · 错题 '+w:'')+'</b></div>';}).join("");
   const acc=answered?Math.round(right/answered*100):0;
-  const dayRows=days.map(k=>'<div class="stat-row"><span>'+k.slice(5)+'</span><b>'+dayCnt[k]+' 题</b></div>').join("");
+  // 近 4 周热力图：一格一天，颜色深浅按当天做题量；连续天数断在今天或昨天都算
+  const maxDay=Math.max(1,days.reduce((mx,k)=>Math.max(mx,dayCnt[k]),0));
+  const sum=days.reduce((s,k)=>s+dayCnt[k],0);
+  const activeDays=days.filter(k=>dayCnt[k]>0).length;
+  const cells=days.map(function(k){const v=dayCnt[k];
+    const lv=v<=0?0:Math.min(4,1+Math.floor(Math.log(v+1)/Math.log(maxDay+1)*3.99));
+    return '<i class="heat-c'+lv+'" title="'+k+' · '+v+' 题"></i>';}).join("");
+  // 连续天数：今天还没做不算断，从昨天往前数（否则早上打开统计永远显示 0 天）
+  let streak=0;let start=days.length-1;
+  if(dayCnt[days[start]]<=0)start--;
+  for(let i=start;i>=0;i--){if(dayCnt[days[i]]>0)streak++;else break;}
+  const heat='<div class="heat-grid">'+cells+'</div>'+
+    '<div class="muted-line">近 4 周共 '+sum+' 题 · 有做题 '+activeDays+' 天 · 连续 '+streak+' 天（每天 '+Math.round(sum/HEAT_DAYS*10)/10+' 题）</div>';
   const ov=document.createElement("div");ov.className="overlay";
   ov.innerHTML='<div class="overlay-box"><div class="overlay-head"><h3>学习统计 · 全部题库</h3><button class="ibtn" id="stClose">×</button></div>'+
     '<div class="stat-card"><div class="stat-big">'+acc+'%</div><div class="muted-line">共 '+banks.length+' 个题库、'+totalQ+' 题；已做 '+answered+' 题，答对 '+right+' 题，错题本共 '+wrongTotal+' 题</div></div>'+
     '<h4 class="stat-h">各题库</h4>'+rows+
-    '<h4 class="stat-h">近 7 天做题量（全部题库）</h4>'+dayRows+
+    '<h4 class="stat-h">近 4 周做题量（全部题库）</h4>'+heat+
     '<div class="ed-actions"><button class="btn ghost sm" id="stOk">关闭</button></div></div>';
   document.body.appendChild(ov);ov.querySelector("#stClose").onclick=()=>ov.remove();ov.querySelector("#stOk").onclick=()=>ov.remove();
 }
@@ -1388,7 +1509,7 @@ async function openWrongBook(){
     if(!currentRows.length){box.innerHTML='<p class="muted-line">没有符合条件的错题。</p>';return;}
     box.innerHTML=currentRows.map(x=>{const key=x.b.id+":"+x.q.id;
       return '<div class="wb-row"><input type="checkbox" class="wb-chk" data-key="'+escapeHtml(key)+'"'+(selected[key]?' checked':'')+'>'+
-        '<div class="wb-txt"><span class="stag">'+escapeHtml(x.b.title)+'</span><span class="stag">'+escapeHtml(TYPE_NAME[x.q.type]||"")+'</span>'+(x.q.source?escapeHtml(x.q.source)+" · ":"")+(x.st.wrongCnt[x.q.id]>1?"错 "+x.st.wrongCnt[x.q.id]+" 次 · ":"")+escapeHtml((x.q.stem||"").slice(0,60))+'</div>'+
+        '<div class="wb-txt"><span class="stag">'+escapeHtml(x.b.title)+'</span><span class="stag">'+escapeHtml(TYPE_NAME[x.q.type]||"")+'</span>'+(x.st.reason&&x.st.reason[x.q.id]?'<span class="stag reason">'+escapeHtml(reasonLabel(x.st.reason[x.q.id]))+'</span>':'')+(x.q.source?escapeHtml(x.q.source)+" · ":"")+(x.st.wrongCnt[x.q.id]>1?"错 "+x.st.wrongCnt[x.q.id]+" 次 · ":"")+escapeHtml((x.q.stem||"").slice(0,60))+'</div>'+
         '<button class="btn ghost sm" data-bank="'+escapeHtml(x.b.id)+'" data-id="'+escapeHtml(x.q.id)+'">移除</button></div>';}).join("");
     Array.from(box.querySelectorAll("input.wb-chk")).forEach(chk=>chk.onchange=()=>{if(chk.checked)selected[chk.dataset.key]=1;else delete selected[chk.dataset.key];});
     Array.from(box.querySelectorAll("button[data-id]")).forEach(btn=>btn.onclick=()=>{removeWrongQ(btn.dataset.bank,btn.dataset.id);delete selected[btn.dataset.bank+":"+btn.dataset.id];refresh();});
@@ -1405,8 +1526,9 @@ async function openWrongBook(){
     let txt="错题导出 · "+rows.length+" 题\n生成时间："+new Date().toLocaleString("zh-CN")+"\n\n";
     rows.forEach((x,n)=>{txt+=(n+1)+". ["+(TYPE_NAME[x.q.type]||"")+"]（"+x.b.title+"）"+x.q.stem+"\n";
       if(x.q.options)x.q.options.forEach((o,i)=>{txt+="   "+String.fromCharCode(65+i)+". "+o+"\n";});
-      txt+="   答案："+answerText(x.q)+"\n";if(x.q.analysis)txt+="   解析："+x.q.analysis+"\n";if(x.st.myAns[x.q.id])txt+="   我的作答："+x.st.myAns[x.q.id]+"\n";txt+="\n";});
-    downloadText("错题导出.txt",txt);};
+      txt+="   答案："+answerText(x.q)+"\n";if(x.q.analysis)txt+="   解析："+x.q.analysis+"\n";if(x.st.myAns[x.q.id])txt+="   我的作答："+x.st.myAns[x.q.id]+"\n";
+      if(x.st.reason&&x.st.reason[x.q.id])txt+="   错因："+reasonLabel(x.st.reason[x.q.id])+"\n";txt+="\n";});
+    downloadText("错题导出.txt",txt);toast(exportMsg("错题导出.txt"));};
   // 把当前筛出来的错题直接开一轮练习：只练本轮，不写正常进度、不动错题本
   ov.querySelector("#wbPractice").onclick=()=>{
     const rows=selectedRows().length?selectedRows():currentRows;
@@ -1452,7 +1574,7 @@ async function openFavBook(){
     list.forEach((x,n)=>{txt+=(n+1)+". ["+(TYPE_NAME[x.q.type]||"")+"]（"+x.b.title+"）"+x.q.stem+"\n";
       if(x.q.options)x.q.options.forEach((o,i)=>{txt+="   "+String.fromCharCode(65+i)+". "+o+"\n";});
       txt+="   答案："+answerText(x.q)+"\n";if(x.q.analysis)txt+="   解析："+x.q.analysis+"\n\n";});
-    downloadText("收藏导出.txt",txt);};
+    downloadText("收藏导出.txt",txt);toast(exportMsg("收藏导出.txt"));};
   refresh();
 }
 // 手动云同步：把全部数据编成同步码，在另一台设备粘贴或读文件导入
@@ -1619,7 +1741,7 @@ function openSyncCode(){
   ov.querySelector("#syCopy").onclick=()=>{if(!ta.value){toast("先生成同步码");return;}
     copyText(ta.value).then(ok=>{if(!ok&&ta.select)ta.select();toast(ok?"同步码已复制（"+ta.value.length+" 字符）":"自动复制失败，已全选，长按选「复制」");});};
   ov.querySelector("#sySave").onclick=()=>{const code=ta.value;if(!code){toast("先生成或粘贴同步码");return;}
-    askFileName("保存同步码","同步码-"+dateKey(Date.now()),".txt",name=>{downloadText(name,code);toast("已保存 "+name);});};
+    askFileName("保存同步码","同步码-"+dateKey(Date.now()),".txt",name=>{downloadText(name,code);toast(exportMsg(name));});};
   if(file)file.onchange=e=>{const f=e.target.files&&e.target.files[0];if(!f)return;
     const rd=new FileReader();rd.onload=()=>{ta.value=String(rd.result||"").replace(/\s+/g,"");setInfo("已读入 "+ta.value.length+" 字符，点「导入合并」或「导入覆盖」应用");};
     rd.readAsText(f,"utf-8");e.target.value="";};

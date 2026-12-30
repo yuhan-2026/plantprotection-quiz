@@ -219,3 +219,37 @@ body.dark .bc-prog-txt{color:#9fb0a6}
 /* 对比度：次要文字在深色底上要提亮，红色文字在深色底上要换浅红 */
 body.dark .muted-line,body.dark .ed-meta,body.dark .stat-h,body.dark .sr-count,body.dark .dt-row>span,body.dark .empty-card,body.dark .global-stats{color:#9fb0a6}
 body.dark .exam-timer,body.dark .analysis .res.bad{color:#ff6b60}
+
+/* 考前倒计时（首页）：只有设置里填了考试日期才出现 */
+.plan-box{margin-top:8px;background:#fff;border:1px solid #e6ece7;border-left:3px solid #1f6f43;border-radius:12px;padding:10px 14px;font-size:13px;box-shadow:0 4px 12px rgba(0,0,0,.03)}
+.plan-line{line-height:1.6;color:#1f2933}
+.plan-line.warn{color:#a1580b}
+.plan-hint{font-size:12px;color:#5f6d65;margin-top:4px}
+body.dark .plan-box{background:#1e2528;border-color:#2a3033;border-left-color:#4bb57c}
+body.dark .plan-line{color:#dfe6e1}
+body.dark .plan-line.warn{color:#e8a94a}
+body.dark .plan-hint{color:#9fb0a6}
+
+/* 近 4 周做题热力图：一格一天，7 列刚好一周一行 */
+.heat-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:6px 0 8px;max-width:260px}
+.heat-grid i{display:block;aspect-ratio:1/1;border-radius:3px;background:#e8efe9}
+.heat-c1{background:#cfe8d8}
+.heat-c2{background:#9ed5b6}
+.heat-c3{background:#5cb884}
+.heat-c4{background:#1f6f43}
+body.dark .heat-grid i{background:#262d31}
+body.dark .heat-c1{background:#2c4a39}
+body.dark .heat-c2{background:#2f6a4b}
+body.dark .heat-c3{background:#3f9166}
+body.dark .heat-c4{background:#57b681}
+
+/* 错因标签：答错之后在解析下面点，选中态是实心 */
+.reason-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
+.reason-label{font-size:12.5px;color:#5f6d65}
+.reason-chip{font:inherit;font-size:12.5px;padding:5px 10px;border-radius:999px;border:1px solid #cfdcd4;background:#fff;color:#3c4a42;cursor:pointer}
+.reason-chip.on{background:#1f6f43;border-color:#1f6f43;color:#fff}
+body.dark .reason-label{color:#9fb0a6}
+body.dark .reason-chip{background:#1e2528;border-color:#39423d;color:#dfe6e1}
+body.dark .reason-chip.on{background:#57b681;border-color:#57b681;color:#0f1512}
+.stag.reason{color:#a1580b;background:#fdf1e3}
+body.dark .stag.reason{color:#e8a94a;background:#33281a}
